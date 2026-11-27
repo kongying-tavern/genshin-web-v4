@@ -51,7 +51,7 @@ const renderMarkers = computed(() =>
       :deck="deck"
       :index="0"
       :data="tileset"
-      :debug="{ showTile: false, showBounds: true, showLayout: true, showTileIndex: true }"
+      :debug="{ showTile: true, showBounds: true, showLayout: true, showTileIndex: true }"
     />
     <MarkerLayer
       :deck="deck"
