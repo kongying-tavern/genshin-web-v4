@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
+import { OrthographicViewport } from '@deck.gl/core'
 import type { LayerContext, TileLayer, UpdateParameters } from 'deck.gl'
 import { createServer } from 'vite'
 import { createMapScene, type MapScene } from '../../src/feature/genshin-map/core/scene'
 import { GenshinTileLayer } from '../../src/feature/genshin-map/layers/genshin-tile-layer'
-import type { MarkerThin, ResolvedTileset } from '../../src/feature/genshin-map/types'
+import type { MarkerThin, ResolvedTileset, TileLoader } from '../../src/feature/genshin-map/types'
+import { deferred } from './deferred'
 
 const tileset: ResolvedTileset = {
   id: 'a',
@@ -164,3 +166,59 @@ test('tile loading preserves addressing, cancellation and the byte cache budget'
   await assert.rejects(async () => native.getTileData(request), { name: 'AbortError' })
   assert.equal(closes, 2)
 })
+
+function createTestTileset(t: TestContext, loadTile: TileLoader) {
+  const layer = new GenshinTileLayer({ id: 'tiles', data: tileset, loadTile })
+  const native = layer.renderLayers()[0] as TileLayer
+  const tiles = new native.props.TilesetClass(native._getTilesetOptions())
+  t.after(() => tiles.finalize())
+  return (x: number, zoom = 0) => {
+    tiles.update(new OrthographicViewport({ target: [x, 128], width: 64, height: 64, zoom }))
+    assert.equal(tiles.selectedTiles?.length, 1)
+    return tiles.selectedTiles![0]
+  }
+}
+
+test('revisiting a tile retries an interrupted load in the same deck.gl tileset', async (t) => {
+  let attempts = 0
+  const image = { width: 32, height: 32, close() {} } as ImageBitmap
+  const panTo = createTestTileset(t, async ({ x }) => {
+    if (x === 0 && ++attempts === 1) throw new DOMException('Aborted', 'AbortError')
+    return image
+  })
+  await panTo(128).data
+  await panTo(128).data
+  assert.equal(attempts, 1)
+  await panTo(384).data
+  const reloaded = await panTo(128).data
+  assert.equal(attempts, 2)
+  assert.equal(reloaded?.image, image)
+})
+
+for (const movement of ['pan', 'zoom']) {
+  test(`a quick ${movement} away and back releases the old tile if its decode finishes last`, async (t) => {
+    const started = deferred<AbortSignal>()
+    const oldDecode = deferred<ImageBitmap>()
+    const discarded = deferred<void>()
+    const current = { width: 32, height: 32, close() {} } as ImageBitmap
+    let attempts = 0
+    const moveTo = createTestTileset(t, async ({ x, z }, signal) => {
+      if (x === 0 && z === 0 && ++attempts === 1) {
+        started.resolve(signal!)
+        return oldDecode.promise
+      }
+      return current
+    })
+    moveTo(128)
+    const signal = await started.promise
+    if (movement === 'pan') moveTo(384)
+    else moveTo(128, -1)
+    assert.equal(signal.aborted, true)
+    const selected = moveTo(128)
+    assert.equal((await selected.data).image, current)
+    oldDecode.resolve({ width: 32, height: 32, close: discarded.resolve } as ImageBitmap)
+    await discarded.promise
+    assert.equal(selected.content?.image, current)
+    assert.equal(attempts, 2)
+  })
+}

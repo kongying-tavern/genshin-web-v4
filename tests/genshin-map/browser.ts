@@ -58,8 +58,9 @@ export async function openMapBrowser(t: TestContext, serve?: ServiceFixture) {
       '--use-webgpu-adapter=swiftshader',
     ],
   })
-  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
-  await page.context().route(/^https?:\/\//, (route) => {
+  const context = await browser.newContext({ viewport: { width: 1000, height: 700 } })
+  const page = await context.newPage()
+  await context.route(/^https?:\/\//, (route) => {
     if (new URL(route.request().url()).origin === origin) return route.continue()
     return route.abort('blockedbyclient')
   })
