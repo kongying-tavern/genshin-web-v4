@@ -30,6 +30,10 @@ export const settingRegistry = {
   'app.theme': defineSetting(themeValue, 'auto'),
   'app.locale': defineSetting(localeValue, 'zh-CN'),
   'app.brandColor': defineSetting(brandColorValue, Object.freeze({ l: 0.6, c: 0.1, h: 48 })),
+  'map.showTile': defineSetting(z.boolean(), true),
+  'map.showLayout': defineSetting(z.boolean(), false),
+  'map.showTileIndex': defineSetting(z.boolean(), false),
+  'map.showBounds': defineSetting(z.boolean(), false),
 }
 
 export type SettingKey = keyof typeof settingRegistry
