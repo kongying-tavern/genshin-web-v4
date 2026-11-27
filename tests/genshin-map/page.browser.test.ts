@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test, { type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
-import type { Page } from 'playwright'
+import type { Locator, Page } from 'playwright'
 import protobuf from 'protobufjs'
 import type { ConfigTileset } from '../../src/api/services/config/schema'
 import type { MapControlState } from '../../src/feature/genshin-map/core/map-control'
@@ -25,7 +25,13 @@ async function waitForState(page: Page, expected: Partial<MapControlState>) {
   }, expected)
 }
 
-async function openMapPage(t: TestContext, systemTiles?: Record<string, ConfigTileset>) {
+async function openMapPage(
+  t: TestContext,
+  {
+    systemTiles,
+    waitForMarkerData = true,
+  }: { systemTiles?: Record<string, ConfigTileset>; waitForMarkerData?: boolean } = {},
+) {
   const png = readFileSync(new URL('../../src/assets/unknown.png', import.meta.url))
   const markerType = protobuf
     .loadSync(
@@ -126,7 +132,11 @@ async function openMapPage(t: TestContext, systemTiles?: Record<string, ConfigTi
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(`${origin}/map?area=${encodeURIComponent(mondstadt)}`)
   try {
-    await waitForState(page, { areaId: mondstadt, ready: true, atlasReady: true, markerCount: 0 })
+    await waitForState(page, {
+      areaId: mondstadt,
+      ready: true,
+      ...(waitForMarkerData && { atlasReady: true, markerCount: 0 }),
+    })
   } catch (error) {
     const message = (await page.locator('body').innerText()).slice(0, 800)
     throw new Error(`Map startup failed: ${[...errors, message].join('\n')}`, { cause: error })
@@ -261,6 +271,56 @@ test('settings persist from the controls and apply on pages without a settings m
   assert.deepEqual(errors, [])
 })
 
+test('the four debug switches update the map layers independently and persist on reload', async (t) => {
+  const { page, errors } = await openMapPage(t, { waitForMarkerData: false })
+  const openSettings = async () => {
+    await page.locator('.collapse-button').click()
+    await page.locator('.sider-button').filter({ hasText: '设置' }).click()
+    await page.getByRole('switch', { name: '底图瓦片', disabled: false }).waitFor()
+  }
+  const switches = ['底图瓦片', '瓦片网格', '瓦片索引', '地图边界'].map((name) =>
+    page.getByRole('switch', { name, exact: true }),
+  )
+  const checked = () => Promise.all(switches.map((control) => control.isChecked()))
+  await openSettings()
+  assert.deepEqual(await checked(), [true, false, false, false])
+
+  // Observe the sublayers submitted by the mounted map, including bounds outside the viewport.
+  const rendered = await page.evaluateHandle(async (entry) => {
+    const { GenshinTileLayer } = (await import(
+      entry
+    )) as typeof import('../../src/feature/genshin-map/layers/genshin-tile-layer')
+    const render = GenshinTileLayer.prototype.renderLayers
+    const observed = { ids: [] as string[] }
+    GenshinTileLayer.prototype.renderLayers = function () {
+      const layers = render.call(this)
+      observed.ids = layers
+        .filter((layer) => layer.props.visible)
+        .map((layer) => layer.id)
+        .sort()
+      return layers
+    }
+    return observed
+  }, '/src/feature/genshin-map/layers/genshin-tile-layer/index.ts')
+  const toggle = async (control: Locator, ids: string[]) => {
+    await control.click()
+    await page.waitForFunction(
+      ({ rendered, expected }) => JSON.stringify(rendered.ids) === JSON.stringify(expected),
+      { rendered, expected: ids },
+    )
+  }
+  const [tiles, grid, index, bounds] = switches
+  await toggle(grid, ['tiles-layout', 'tiles-surface/png'])
+  await toggle(tiles, ['tiles-layout'])
+  await toggle(index, ['tiles-labels', 'tiles-layout'])
+  await toggle(bounds, ['tiles-bounds', 'tiles-labels', 'tiles-layout'])
+
+  await page.reload()
+  await openSettings()
+  assert.deepEqual(await checked(), [false, true, true, true])
+  assert.deepEqual(errors, [])
+})
+
 test('tile settings preload one file per tile code and index across areas and restore progress after reload', async (t) => {
   const ruins = 'A:RU:RUINS'
   const chamber = 'A:RU:CHAMBER'
@@ -269,11 +329,13 @@ test('tile settings preload one file per tile code and index across areas and re
     requests: paths,
     errors,
   } = await openMapPage(t, {
-    [ruins]: { extend: 'ruins-floor', tilesOffset: [-256, -128], size: [768, 384] },
-    [chamber]: { extend: 'ruins-floor', tilesOffset: [768, 0], size: [256, 256] },
-    'ruins-floor': { extend: 'ruins-base' },
-    'ruins-base': { code: 'ruins' },
-    'island-base': { code: 'island', size: [256, 256] },
+    systemTiles: {
+      [ruins]: { extend: 'ruins-floor', tilesOffset: [-256, -128], size: [768, 384] },
+      [chamber]: { extend: 'ruins-floor', tilesOffset: [768, 0], size: [256, 256] },
+      'ruins-floor': { extend: 'ruins-base' },
+      'ruins-base': { code: 'ruins' },
+      'island-base': { code: 'island', size: [256, 256] },
+    },
   })
   assert.equal(paths.has('/config/system.json'), false)
   const requests: string[] = []
