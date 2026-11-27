@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import type { Page } from 'playwright'
@@ -23,7 +23,7 @@ async function waitForState(page: Page, expected: Partial<MapControlState>) {
   }, expected)
 }
 
-test('the Vue map page syncs actual filter selections, worker data, atlas and area routing', async (t) => {
+async function openMapPage(t: TestContext) {
   const png = readFileSync(new URL('../../src/assets/unknown.png', import.meta.url))
   const markerType = protobuf
     .loadSync(
@@ -127,6 +127,11 @@ test('the Vue map page syncs actual filter selections, worker data, atlas and ar
     const message = (await page.locator('body').innerText()).slice(0, 800)
     throw new Error(`Map startup failed: ${[...errors, message].join('\n')}`, { cause: error })
   }
+  return { page, origin, requests, unexpected, errors }
+}
+
+test('the Vue map page syncs actual filter selections, worker data, atlas and area routing', async (t) => {
+  const { page, requests, unexpected, errors } = await openMapPage(t)
   await page.locator('.collapse-button').click()
   await page.getByText('Mint', { exact: true }).click()
   await waitForState(page, { markerCount: 1 })
@@ -203,5 +208,51 @@ test('the Vue map page syncs actual filter selections, worker data, atlas and ar
   assert.ok([...requests].some((url) => url.startsWith('/assets/tiles_surface/')))
   assert.ok(requests.has('/assets/icon.png'))
   assert.deepEqual(unexpected, [])
+  assert.deepEqual(errors, [])
+})
+
+test('settings persist from the controls and apply on pages without a settings menu', async (t) => {
+  const { page, origin, errors } = await openMapPage(t)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.locator('.collapse-button').click()
+  await page.locator('.sider-button').filter({ hasText: '设置' }).click()
+
+  const auto = page.getByRole('radio', { name: '跟随系统' })
+  const dark = page.getByRole('radio', { name: '深色' })
+  assert.equal(
+    await page.getByRole('radio', { name: '使用默认值' }).getAttribute('aria-checked'),
+    'true',
+  )
+  await dark.click()
+  await page.locator('html.dark').waitFor()
+  await auto.click()
+  await page.locator('html.light').waitFor()
+  assert.equal(await auto.getAttribute('aria-checked'), 'true')
+
+  const previousColor = await page.evaluate(() =>
+    getComputedStyle(document.body).getPropertyValue('--brand').trim(),
+  )
+  await page.locator('.sider-toolbar-right canvas').click({ position: { x: 90, y: 90 } })
+  const color = await page.waitForFunction((previous) => {
+    const value = getComputedStyle(document.body).getPropertyValue('--brand').trim()
+    return value !== previous && value
+  }, previousColor)
+  const selectedColor = await color.jsonValue()
+
+  await page.locator('.sider-button').filter({ hasText: '语言' }).click()
+  await page.getByRole('option', { name: /en-US/ }).click()
+  await page.locator('html[lang="en-US"]').waitFor()
+  await page.getByPlaceholder('Search language (name / code)').waitFor()
+
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto(`${origin}/user/123`)
+  await page.locator('html.dark[lang="en-US"]').waitFor()
+  assert.equal(await page.getByRole('radio').count(), 0)
+  await page.waitForFunction(
+    (expected) => getComputedStyle(document.body).getPropertyValue('--brand').trim() === expected,
+    selectedColor,
+  )
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.locator('html.light[lang="en-US"]').waitFor()
   assert.deepEqual(errors, [])
 })
