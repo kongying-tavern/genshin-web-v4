@@ -33,17 +33,6 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
-    '/development': RouteRecordInfo<
-      '/development',
-      '/development',
-      Record<never, never>,
-      Record<never, never>,
-      | '/development/'
-      | '/development/icon-container'
-      | '/development/map-filter'
-      | '/development/marker-texture-render'
-      | '/development/worker-marker-state'
-    >,
     '/development/': RouteRecordInfo<
       '/development/',
       '/development',
@@ -118,17 +107,6 @@ declare module 'vue-router/auto-routes' {
         | '/'
       views:
         | never
-    }
-    'src/pages/development.vue': {
-      routes:
-        | '/development'
-        | '/development/'
-        | '/development/icon-container'
-        | '/development/map-filter'
-        | '/development/marker-texture-render'
-        | '/development/worker-marker-state'
-      views:
-        | 'default'
     }
     'src/pages/development/index.vue': {
       routes:
