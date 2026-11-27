@@ -8,6 +8,7 @@ import { deferred } from './deferred'
 type Assets = typeof import('../../src/api/services/assets/apiDefinitions')
 type TileResources = typeof import('../../src/api/services/assets/tile-resource')
 type ResourceStats = typeof import('../../src/feature/genshin-map/use-tile-resources')
+type TileGrid = typeof import('../../src/feature/genshin-map/core/tile-grid')
 
 const source = '/src/api/services/assets/apiDefinitions.ts'
 const query = { pathId: 'surface', x: 1, y: 2, z: -1, zMapping: 13 }
@@ -98,7 +99,9 @@ test(
     const stats = await page.evaluateHandle(async ({ pathId, z }) => {
       const source = '/src/feature/genshin-map/use-tile-resources.ts'
       const { useTileResources } = (await import(source)) as ResourceStats
-      const { levels, scanning } = useTileResources(() => ({
+      const grid = '/src/feature/genshin-map/core/tile-grid.ts'
+      const { getScopeTileLevels } = (await import(grid)) as TileGrid
+      const declaredLevels = getScopeTileLevels({
         code: pathId,
         tilesets: [
           {
@@ -110,6 +113,10 @@ test(
             extension: 'png',
           },
         ],
+      })
+      const { levels, scanning } = useTileResources(() => ({
+        code: pathId,
+        levels: declaredLevels,
       }))
       return () => {
         if (scanning.value) return null

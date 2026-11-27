@@ -1,148 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import test, { type TestContext } from 'node:test'
-import { fileURLToPath } from 'node:url'
-import { gzipSync } from 'node:zlib'
-import type { Locator, Page } from 'playwright'
-import protobuf from 'protobufjs'
-import type { ConfigTileset } from '../../src/api/services/config/schema'
-import type { MapControlState } from '../../src/feature/genshin-map/core/map-control'
-import { openMapBrowser } from './browser'
+import test from 'node:test'
+import type { Locator } from 'playwright'
 import { deferred } from './deferred'
-
-const mondstadt = 'A:MD:MENGDE'
-const liyue = 'A:LY:LIYUE'
-const markerId = '9007199254740999'
-
-async function waitForState(page: Page, expected: Partial<MapControlState>) {
-  await page.waitForFunction((fields) => {
-    const json = document.querySelector('[data-genshin-map]')?.getAttribute('data-map-state')
-    if (!json) return false
-    const state = JSON.parse(json)
-    return Object.entries(fields).every(
-      ([key, value]) => JSON.stringify(state[key]) === JSON.stringify(value),
-    )
-  }, expected)
-}
-
-async function openMapPage(
-  t: TestContext,
-  {
-    systemTiles,
-    waitForMarkerData = true,
-  }: { systemTiles?: Record<string, ConfigTileset>; waitForMarkerData?: boolean } = {},
-) {
-  const png = readFileSync(new URL('../../src/assets/unknown.png', import.meta.url))
-  const markerType = protobuf
-    .loadSync(
-      fileURLToPath(new URL('../../src/protobuf/schema/MarkerVoList.proto', import.meta.url)),
-    )
-    .lookupType('kongying.MarkerVoList')
-  const encoded = markerType
-    .encode(
-      markerType.fromObject({
-        markers: [
-          {
-            id: markerId,
-            markerTitle: 'Windrise',
-            position: '100,120',
-            itemList: [{ itemId: 7, iconId: 3 }],
-          },
-          {
-            id: '20',
-            markerTitle: 'Harbor',
-            position: '40,60',
-            itemList: [{ itemId: 8, iconId: 3 }],
-          },
-        ],
-      }),
-    )
-    .finish()
-  const markers = gzipSync(encoded)
-  const icons = gzipSync(JSON.stringify([{ id: 3, url: '/__map-test/assets/icon.png' }]))
-  const requests = new Set<string>()
-  const unexpected: string[] = []
-  const { page, origin } = await openMapBrowser(t, (req, res) => {
-    const path = new URL(req.url!, 'http://localhost').pathname
-    requests.add(path)
-    const json = (data: unknown) =>
-      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(data))
-    const bytes = (type: string, data: Buffer) =>
-      res.writeHead(200, { 'Content-Type': type }).end(data)
-    if (path.startsWith('/assets/tiles_') || path === '/assets/icon.png')
-      return bytes('image/png', png)
-    switch (path) {
-      case '/config/webapp.json':
-      case '/config/system.json':
-        return json({
-          tiles: {
-            [mondstadt]: {
-              code: 'surface',
-              center: [100, 200],
-              size: [2048, 2048],
-              settings: { center: [20, 30], zoom: 1 },
-            },
-            [liyue]: {
-              code: 'surface',
-              center: [300, 500],
-              size: [2048, 2048],
-              settings: { center: [30, 45], zoom: 0 },
-            },
-            ...(path === '/config/system.json' && systemTiles),
-          },
-        })
-      case '/main/oauth/token':
-        return json({
-          access_token: 'test',
-          token_type: 'bearer',
-          expires_in: 3600,
-          scope: 'all',
-          jti: 'playwright',
-        })
-      case '/main/api/marker_doc/list_markers':
-        return bytes('application/octet-stream', markers)
-      case '/main/api/icon_doc/all_bin':
-        return bytes('application/octet-stream', icons)
-      case '/main/api/area/get/list':
-        return json({
-          data: [
-            { code: 'C:MD', id: 1, name: 'Mondstadt' },
-            { code: mondstadt, id: 11, parentId: 1, name: 'City' },
-            { code: 'C:LY', id: 2, name: 'Liyue' },
-            { code: liyue, id: 22, parentId: 2, name: 'Port' },
-          ],
-        })
-      case '/main/api/item_type/get/list_all':
-        return json({ data: [{ id: 1, name: 'Items', isFinal: true }] })
-      case '/main/api/item/get/list':
-        return json({
-          data: {
-            record: [
-              { id: 7, name: 'Mint', iconId: 3, typeIdList: [1] },
-              { id: 8, name: 'Lotus', iconId: 3, typeIdList: [1] },
-            ],
-          },
-        })
-      default:
-        unexpected.push(path)
-        res.writeHead(404).end()
-    }
-  })
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
-  await page.goto(`${origin}/map?area=${encodeURIComponent(mondstadt)}`)
-  try {
-    await waitForState(page, {
-      areaId: mondstadt,
-      ready: true,
-      ...(waitForMarkerData && { atlasReady: true, markerCount: 0 }),
-    })
-  } catch (error) {
-    const message = (await page.locator('body').innerText()).slice(0, 800)
-    throw new Error(`Map startup failed: ${[...errors, message].join('\n')}`, { cause: error })
-  }
-  return { page, origin, requests, unexpected, errors }
-}
+import { liyue, markerId, mondstadt, openMapPage, waitForState } from './map-page'
 
 test('the Vue map page syncs actual filter selections, worker data, atlas and area routing', async (t) => {
   const { page, requests, unexpected, errors } = await openMapPage(t)
@@ -432,6 +292,87 @@ test('tile settings preload one file per tile code and index across areas and re
   await card.locator('[role="progressbar"][aria-valuenow="6"][aria-valuemax="6"]').waitFor()
   assert.equal(await preload.isDisabled(), true)
   assert.equal(requests.length, expected.length + 1)
+  assert.deepEqual(errors, [])
+})
+
+test('tile settings show estimated totals and update each level as its cache scan finishes', async (t) => {
+  const { page, errors } = await openMapPage(t, {
+    systemTiles: { 'island-base': { code: 'island', size: [1024, 1024] } },
+  })
+  const scans = await page.evaluateHandle(async () => {
+    const resourceUrl = '/src/api/services/assets/tile-resource.ts'
+    const availabilityUrl = '/src/api/services/assets/tile-availability.ts'
+    const { preloadTile, tileDirectory } = (await import(
+      resourceUrl
+    )) as typeof import('../../src/api/services/assets/tile-resource')
+    const { recordMissingTile } = (await import(
+      availabilityUrl
+    )) as typeof import('../../src/api/services/assets/tile-availability')
+    await preloadTile({ pathId: 'island', z: 12, x: 0, y: 0 }, new AbortController().signal)
+    await recordMissingTile(tileDirectory('island', 13), '3_3.png')
+
+    // Hold only the four directory listings. Releasing one runs its real OPFS scan.
+    const waiting = new Map<string, () => void>()
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (...args) {
+      const [request] = args
+      if (request.type === 'list' && request.path.includes('/tiles_island/')) {
+        waiting.set(request.path, () => Reflect.apply(post, this, args))
+      } else {
+        Reflect.apply(post, this, args)
+      }
+    }
+    return {
+      waiting,
+      release(zooms: number[]) {
+        for (const z of zooms) {
+          const path = tileDirectory('island', z)
+          const send = waiting.get(path)
+          if (!send) throw new Error(`No pending cache scan for ${path}`)
+          waiting.delete(path)
+          send()
+        }
+        if (!waiting.size) Worker.prototype.postMessage = post
+      },
+    }
+  })
+
+  await page.locator('.collapse-button').click()
+  await page.locator('.sider-button').filter({ hasText: '设置' }).click()
+  const card = page.getByRole('region', { name: '瓦片资源管理' })
+  await card.getByRole('combobox').selectOption('island')
+  await page.waitForFunction((gate) => gate.waiting.size === 4, scans)
+  const counts = () =>
+    card
+      .locator('.level-count:visible:not(.skeleton)')
+      .evaluateAll((labels) =>
+        labels.map((label) => (label as HTMLElement).innerText.trim().replace(/\s+/g, ' ')),
+      )
+  const ready = card.locator('[role="progressbar"][aria-valuenow]')
+  const preload = card.getByRole('button', { name: '预加载', exact: true })
+  assert.deepEqual(await counts(), ['— / 预计 1', '— / 预计 1', '— / 预计 4', '— / 预计 16'])
+  assert.equal(await ready.count(), 0)
+  assert.deepEqual(
+    await card
+      .getByRole('progressbar')
+      .evaluateAll((bars) => bars.map((bar) => Number(bar.getAttribute('aria-valuemax')))),
+    [1, 1, 4, 16],
+  )
+  await card.getByText('已缓存 — / 预计 22 张', { exact: true }).waitFor()
+
+  await scans.evaluate((gate) => gate.release([10, 11, 12]))
+  await ready.nth(2).waitFor()
+  assert.deepEqual(await counts(), ['0 / 1', '0 / 1', '1 / 4', '— / 预计 16'])
+  assert.match(
+    await card.locator('.level-bytes:visible:not(.skeleton)').nth(2).innerText(),
+    /^[1-9]/,
+  )
+  assert.equal(await preload.isDisabled(), true)
+
+  await scans.evaluate((gate) => gate.release([13]))
+  await card.getByText('已缓存 1 / 21 张', { exact: true }).waitFor()
+  assert.deepEqual(await counts(), ['0 / 1', '0 / 1', '1 / 4', '0 / 15'])
+  assert.equal(await preload.isEnabled(), true)
   assert.deepEqual(errors, [])
 })
 
