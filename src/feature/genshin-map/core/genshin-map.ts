@@ -1,6 +1,6 @@
 import { Deck, OrthographicView } from '@deck.gl/core'
 import { createGenshinScene } from '../layers'
-import type { MarkerThin, TileLoader } from '../types'
+import type { MarkerThin, TileSource } from '../types'
 import { MapCamera, type CameraSnapshot } from './camera'
 import { attachMapControl, getMapControl, type MapControlState } from './map-control'
 import type { MapScene } from './scene'
@@ -13,11 +13,10 @@ export interface MarkerHit {
   coordinate: number[] | null
 }
 
-export interface GenshinMapOptions {
+export interface GenshinMapOptions extends TileSource {
   canvas: HTMLCanvasElement
   /** Element that publishes map state. Defaults to the canvas itself. */
   root?: HTMLElement
-  loadTile: TileLoader
   onMarkerHover?: (hit: MarkerHit | null) => void
   onMarkerClick?: (hit: MarkerHit) => void
   onMarkerDragStart?: (hit: MarkerHit) => void
@@ -54,6 +53,7 @@ export function createGenshinMap(options: GenshinMapOptions) {
 
   const buildLayers = createGenshinScene({
     loadTile: options.loadTile,
+    isTileMissing: options.isTileMissing,
     onMarkerEvent(type, info) {
       if (disposed) return
       const hit: MarkerHit | null = info.object

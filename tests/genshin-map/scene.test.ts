@@ -297,6 +297,40 @@ test('revisiting a tile retries an interrupted load in the same deck.gl tileset'
   assert.equal(reloaded?.image, image)
 })
 
+test('panning skips a confirmed hole at its own zoom and can rediscover it after expiry', async (t) => {
+  let missing = false
+  let requests = 0
+  const image = { width: 32, height: 32, close() {} } as ImageBitmap
+  const layer = new GenshinTileLayer({
+    id: 'tiles',
+    data: tileset,
+    isTileMissing: ({ x, z }) => missing && x === 0 && z === 0,
+    loadTile: async ({ x, z }) => {
+      requests++
+      if (x === 0 && z === 0 && requests === 1) {
+        missing = true
+        throw new Error('404')
+      }
+      return image
+    },
+  })
+  const native = layer.renderLayers()[0] as TileLayer
+  const tiles = new native.props.TilesetClass(native._getTilesetOptions())
+  t.after(() => tiles.finalize())
+  const pan = (x: number, zoom = 0) => {
+    tiles.update(new OrthographicViewport({ target: [x, 128], width: 64, height: 64, zoom }))
+    return tiles.selectedTiles!
+  }
+  assert.equal(await pan(128)[0].data, null)
+  assert.equal((await pan(384)[0].data).image, image)
+  assert.deepEqual(pan(128), [])
+  assert.equal(requests, 2)
+  assert.equal((await pan(128, -1)[0].data).image, image)
+  missing = false
+  assert.equal((await pan(128)[0].data).image, image)
+  assert.equal(requests, 4)
+})
+
 for (const movement of ['pan', 'zoom']) {
   test(`a quick ${movement} away and back releases the old tile if its decode finishes last`, async (t) => {
     const started = deferred<AbortSignal>()

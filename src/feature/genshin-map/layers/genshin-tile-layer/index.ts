@@ -19,7 +19,7 @@ import {
   TILE_PIXEL_SIZE,
   type TileExtent,
 } from '../../core/tile-grid'
-import type { ResolvedTileset, TileLoader } from '../../types'
+import type { ResolvedTileset, TileSource } from '../../types'
 
 export interface TileLayerDebugOptions {
   /** 是否显示 tile */
@@ -32,9 +32,8 @@ export interface TileLayerDebugOptions {
   showBounds?: boolean
 }
 
-export interface GenshinTileLayerProps {
+export interface GenshinTileLayerProps extends TileSource {
   data: ResolvedTileset
-  loadTile: TileLoader
   debug?: TileLayerDebugOptions
 }
 
@@ -42,9 +41,6 @@ interface TileData {
   byteLength: number
   image: ImageBitmap
 }
-
-// deck.gl 为缓存中的每个 tile 保留同一个 index 对象，淘汰时可一同回收。
-const interruptedTiles = new WeakSet<Parameters<_Tileset2D['getTileId']>[0]>()
 
 class GenshinTileset extends _Tileset2D {
   override update(...args: Parameters<_Tileset2D['update']>) {
@@ -58,16 +54,10 @@ class GenshinTileset extends _Tileset2D {
       if (!tile.isSelected && !tile.isVisible && tile.isLoading) tile.abort()
     }
 
-    // deck.gl 会把未由自身 signal 触发的中断也记为已完成。重新进入视口时再请求一次。
+    // 已确认的空瓦片会在选区阶段被过滤。其余空结果在重新进入视口时可以重试。
     let retry = false
     for (const tile of selected) {
-      if (
-        tile.isLoaded &&
-        !tile.content &&
-        interruptedTiles.has(tile.index) &&
-        !previous?.includes(tile)
-      ) {
-        interruptedTiles.delete(tile.index)
+      if (tile.isLoaded && !tile.content && !previous?.includes(tile)) {
         tile.setNeedsReload()
         retry = true
       }
@@ -131,7 +121,7 @@ const createTileLayer = (
   id: string,
   tileset: ResolvedTileset,
   visible: boolean,
-  loadTile: TileLoader,
+  { loadTile, isTileMissing }: TileSource,
 ) => {
   const tileLayer = new TileLayer<TileData | null>({
     id: `${id}-${encodeURIComponent(tileset.pathId)}/${encodeURIComponent(tileset.extension)}`,
@@ -142,7 +132,14 @@ const createTileLayer = (
     tileSize: TILE_PIXEL_SIZE,
     extent: getTileExtent(tileset),
     refinementStrategy: 'best-available',
-    TilesetClass: GenshinTileset,
+    TilesetClass: class extends GenshinTileset {
+      override getTileIndices(opts: Parameters<_Tileset2D['getTileIndices']>[0]) {
+        const indices = super.getTileIndices(opts)
+        return isTileMissing
+          ? indices.filter((index) => !isTileMissing(getTileQuery(tileset, index)))
+          : indices
+      }
+    },
     maxCacheByteSize: 512 * 2 ** 20,
     maxRequests: 64,
     getTileData: async ({ index, signal }) => {
@@ -157,11 +154,8 @@ const createTileLayer = (
           byteLength: bmp.width * bmp.height * 4,
           image: bmp,
         }
-      } catch (err) {
+      } catch {
         signal?.throwIfAborted()
-        if (err instanceof TypeError || (err instanceof Error && err.name === 'AbortError')) {
-          interruptedTiles.add(index)
-        }
         return null
       }
     },
@@ -199,9 +193,9 @@ export class GenshinTileLayer extends CompositeLayer<GenshinTileLayerProps> {
   }
 
   override renderLayers() {
-    const { data, visible, debug, loadTile, id } = this.props
+    const { data, visible, debug, id } = this.props
     const layers: Layer[] =
-      !debug || debug.showTile ? [createTileLayer(id, data, visible, loadTile)] : []
+      !debug || debug.showTile ? [createTileLayer(id, data, visible, this.props)] : []
 
     if (debug) {
       const extent = getTileExtent(data)

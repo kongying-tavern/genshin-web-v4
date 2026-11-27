@@ -13,7 +13,7 @@ const query = { pathId: 'surface', x: 1, y: 2, z: -1, zMapping: 13 }
 const tilePath = '/assets/tiles_surface/12/1_2.png'
 const png = readFileSync(new URL('../../src/assets/unknown.png', import.meta.url))
 
-function load(page: Page) {
+function load(page: Page, tile = query) {
   return page.evaluate(
     async ({ source, query }) => {
       const { getTile } = (await import(source)) as Assets
@@ -22,8 +22,16 @@ function load(page: Page) {
       image.close()
       return width
     },
-    { source, query },
+    { source, query: tile },
   )
+}
+
+function preload(page: Page, tile = query) {
+  return page.evaluate(async (query) => {
+    const source = '/src/api/services/assets/tile-resource.ts'
+    const { preloadTile } = (await import(source)) as TileResources
+    await preloadTile(query, new AbortController().signal)
+  }, tile)
 }
 
 function closeTileCache(page: Page) {
@@ -211,4 +219,72 @@ test('map and preload requests share a download and release their consumers inde
   assert.ok(width > 0)
   assert.equal(await load(page), width)
   assert.equal(requests, 1)
+})
+
+test('confirmed missing tiles are skipped across reloads and checked again after 24 hours', async (t) => {
+  const gone = { ...query, x: -4 }
+  const gonePath = '/assets/tiles_surface/12/-4_2.png'
+  const requests = new Map<string, number>()
+  let restored = false
+  const { page, origin } = await openMapBrowser(t, (req, res) => {
+    const path = req.url!
+    if (!path.startsWith('/assets/tiles_')) {
+      res.writeHead(200, { 'Content-Type': 'text/html' }).end('<link rel="icon" href="data:,">')
+      return
+    }
+    requests.set(path, (requests.get(path) ?? 0) + 1)
+    res.setHeader('Cache-Control', 'no-store')
+    if (!restored && (path === tilePath || path === gonePath)) {
+      res.writeHead(path === tilePath ? 404 : 410).end()
+    } else {
+      res.writeHead(200, { 'Content-Type': 'image/png' }).end(png)
+    }
+  })
+
+  const start = Date.now()
+  const day = 24 * 60 * 60 * 1000
+  await page.clock.setFixedTime(start)
+  await page.goto(origin + '/__map-test/tiles-test')
+  await assert.rejects(load(page))
+  await assert.rejects(preload(page, gone))
+  await assert.rejects(load(page, gone))
+
+  assert.ok((await load(page, { ...query, y: query.y + 1 })) > 0)
+  assert.ok((await load(page, { ...query, z: query.z + 1 })) > 0)
+  await closeTileCache(page)
+  await page.reload()
+  await page.clock.setFixedTime(start + day - 1)
+  await assert.rejects(preload(page))
+  await assert.rejects(load(page, gone))
+  assert.deepEqual(Object.fromEntries(requests), {
+    [tilePath]: 1,
+    [gonePath]: 1,
+    '/assets/tiles_surface/12/1_3.png': 1,
+    '/assets/tiles_surface/13/1_2.png': 1,
+  })
+
+  restored = true
+  await page.clock.setFixedTime(start + day + 1)
+  assert.ok((await load(page)) > 0)
+  assert.ok((await load(page, gone)) > 0)
+  assert.equal(requests.get(tilePath), 2)
+  assert.equal(requests.get(gonePath), 2)
+})
+
+test('authorization, rate limiting and server errors leave a tile eligible to retry', async (t) => {
+  const statuses = [403, 429, 503, 200]
+  let requests = 0
+  const { page, origin } = await openMapBrowser(t, (req, res) => {
+    if (req.url !== tilePath) {
+      res.writeHead(200, { 'Content-Type': 'text/html' }).end('<link rel="icon" href="data:,">')
+      return
+    }
+    const status = statuses[requests++] ?? 500
+    res.writeHead(status, { 'Cache-Control': 'no-store', 'Content-Type': 'image/png' })
+    res.end(status === 200 ? png : undefined)
+  })
+  await page.goto(origin + '/__map-test/tiles-test')
+  for (const status of statuses.slice(0, -1)) await assert.rejects(load(page), `HTTP ${status}`)
+  assert.ok((await load(page)) > 0)
+  assert.equal(requests, statuses.length)
 })

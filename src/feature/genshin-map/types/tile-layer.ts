@@ -55,6 +55,12 @@ export type TileLoader = (
   signal?: AbortSignal,
 ) => Promise<ImageBitmap>
 
+export interface TileSource {
+  loadTile: TileLoader
+  /** 已验证的空瓦片可直接从当前视口的候选索引中排除。 */
+  isTileMissing?: (query: Parameters<TileLoader>[0]) => boolean
+}
+
 /** TileLayer 子图层属性 */
 export interface TileSublayerProps {
   byteLength: number | null

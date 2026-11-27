@@ -1,4 +1,12 @@
 import { invalidateTileCache, readTileCache, writeTileCache } from './opfs-cache'
+import {
+  clearMissingTile,
+  getMissingTiles,
+  isTileMissing,
+  MissingTileError,
+  recordMissingTile,
+} from './tile-availability'
+
 interface TileQuery {
   pathId: string
   x: number
@@ -13,6 +21,9 @@ export const tileDirectory = (pathId: string, resourceZoom: number) =>
 
 const getDirectory = ({ pathId, z, zMapping = 0 }: TileQuery) => tileDirectory(pathId, z + zMapping)
 const getFilename = ({ x, y, extension = 'png' }: TileQuery) => `${x}_${y}.${extension}`
+
+export const isKnownMissingTile = (query: TileQuery) =>
+  isTileMissing(getDirectory(query), getFilename(query))
 
 const listeners = new Set<(path: string, filename: string, cached: boolean) => void>()
 
@@ -50,10 +61,11 @@ interface SharedTile {
 }
 
 async function loadTile(path: string, filename: string, signal: AbortSignal): Promise<TileData> {
-  const cache = await readTileCache(path, filename, signal)
+  const [cache] = await Promise.all([readTileCache(path, filename, signal), getMissingTiles(path)])
   if (cache) {
     try {
       const image = await decodeTile(cache, signal)
+      if (isTileMissing(path, filename)) await clearMissingTile(path, filename)
       notify(path, filename, true)
       return { blob: cache, image, stored: Promise.resolve(true) }
     } catch {
@@ -64,11 +76,17 @@ async function loadTile(path: string, filename: string, signal: AbortSignal): Pr
   }
   signal.throwIfAborted()
   const url = `${path}/${filename}`
+  if (isTileMissing(path, filename)) throw new MissingTileError(url)
   const res = await fetch(url, { mode: 'cors', signal })
   signal.throwIfAborted()
+  if (res.status === 404 || res.status === 410) {
+    await recordMissingTile(path, filename)
+    throw new MissingTileError(url)
+  }
   if (!res.ok) throw new Error(res.statusText || '请求失败')
   const blob = await res.blob()
   const image = await decodeTile(blob, signal)
+  if (isTileMissing(path, filename)) await clearMissingTile(path, filename)
   const stored = writeTileCache(path, filename, blob).then((written) => {
     if (written) notify(path, filename, true)
     return written

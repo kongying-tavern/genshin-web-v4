@@ -1,18 +1,19 @@
 import type { Layer } from 'deck.gl'
 import { createMapScene } from '../core/scene'
-import type { MapMarkerEventHandler, TileLoader } from '../types'
+import type { MapMarkerEventHandler, TileSource } from '../types'
 import { GenshinMarkerLayer } from './genshin-marker-layer'
 import { GenshinTileLayer } from './genshin-tile-layer'
 
 export function createGenshinScene({
   loadTile,
+  isTileMissing,
   onMarkerEvent,
-}: {
-  loadTile: TileLoader
+}: TileSource & {
   onMarkerEvent?: MapMarkerEventHandler
 }) {
   return createMapScene<Layer>({
-    tiles: (data, debug) => new GenshinTileLayer({ id: 'tiles', data, debug, loadTile }),
+    tiles: (data, debug) =>
+      new GenshinTileLayer({ id: 'tiles', data, debug, loadTile, isTileMissing }),
     markers: (data, positionOffset, atlas) =>
       new GenshinMarkerLayer({
         id: 'markers',

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { getTile } from '@/api/services/assets/apiDefinitions'
+import { getTile, isKnownMissingTile } from '@/api/services/assets/tile-resource'
 import { useFilterStore, useIconStore } from '@/stores'
 import { ICON_STATE } from '@/stores/icon'
 import { SiderToolbar } from './components'
@@ -31,7 +31,12 @@ const debug = import.meta.env.DEV
   : undefined
 
 onMounted(() => {
-  const map = createGenshinMap({ root: root.value!, canvas: canvas.value!, loadTile: getTile })
+  const map = createGenshinMap({
+    root: root.value!,
+    canvas: canvas.value!,
+    loadTile: getTile,
+    isTileMissing: isKnownMissingTile,
+  })
   const stop = watch(
     [
       () => props.tileset,
