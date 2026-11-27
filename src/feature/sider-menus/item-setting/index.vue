@@ -2,6 +2,7 @@
 import { computed, inject, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { useSettingStore } from '@/stores/setting'
 import WinuiSegmented from '@/ui/winui/winui-segmented.vue'
+import MapDebugCard from './map-debug-card.vue'
 import { OklchColorPicker } from './oklch-color-picker'
 import TileResourceCard from './tile-resource-card.vue'
 import { brandPreviewKey } from './use-appearance'
@@ -118,6 +119,7 @@ onBeforeUnmount(clearPreview)
       {{ settings.errorFor('app.theme') }}
     </p>
     <TileResourceCard :current-tile-code="currentTileCode" />
+    <MapDebugCard />
   </div>
 </template>
 
