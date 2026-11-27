@@ -1,45 +1,30 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { useUrlSearchStore } from '@/stores'
+import { useSettingStore } from '@/stores/setting'
 
-const urlSearchStore = useUrlSearchStore()
-
-const { t, availableLocales, locale: i18nLocale } = useI18n({ useScope: 'global' })
+const settings = useSettingStore()
+const { t } = useI18n({ useScope: 'global' })
+const canEdit = computed(() => settings.canEdit('app.locale'))
+const error = computed(() => settings.errorFor('app.locale'))
 
 const locales: { label: string; value: I18nType.Locale }[] = [
   { label: '简体中文', value: 'zh-CN' },
-  { label: 'English', value: 'en-US' },
+  { label: 'English (US)', value: 'en-US' },
+  { label: 'English', value: 'en' },
 ]
 
 const searchQuery = ref('')
 
 const visibleLocales = computed(() => {
-  const supported = locales.filter((x) =>
-    (availableLocales as unknown as string[]).includes(x.value),
-  )
-
   const q = searchQuery.value.trim().toLowerCase()
-  if (!q) return supported
+  if (!q) return locales
 
-  return supported.filter((x) => {
+  return locales.filter((x) => {
     const label = x.label.toLowerCase()
     const value = x.value.toLowerCase()
     return label.includes(q) || value.includes(q)
   })
 })
-
-watch(
-  () => urlSearchStore.locale,
-  (v) => {
-    i18nLocale.value = v
-  },
-  { immediate: true },
-)
-
-function selectLocale(v: I18nType.Locale) {
-  urlSearchStore.locale = v
-  i18nLocale.value = v
-}
 </script>
 
 <template>
@@ -57,16 +42,17 @@ function selectLocale(v: I18nType.Locale) {
       />
     </div>
 
-    <div class="locale-list" role="listbox" aria-label="语言列表">
+    <div class="locale-list" role="listbox" :aria-label="t('locale')">
       <button
         v-for="item in visibleLocales"
         :key="item.value"
         class="locale-item"
-        :class="{ 'is-selected': item.value === urlSearchStore.locale }"
+        :class="{ 'is-selected': item.value === settings.locale }"
         type="button"
         role="option"
-        :aria-selected="item.value === urlSearchStore.locale"
-        @click="selectLocale(item.value)"
+        :aria-selected="item.value === settings.locale"
+        :disabled="!canEdit"
+        @click="settings.set('app.locale', item.value)"
       >
         <span class="locale-item-label">{{ item.label }}</span>
         <span class="locale-item-value">{{ item.value }}</span>
@@ -76,6 +62,15 @@ function selectLocale(v: I18nType.Locale) {
         {{ t('sider.locale.list.empty') }}
       </div>
     </div>
+    <button
+      type="button"
+      class="locale-reset"
+      :disabled="!canEdit || settings.isInherited('app.locale')"
+      @click="settings.reset('app.locale')"
+    >
+      {{ t(settings.ownerId === 'device' ? 'sider.locale.reset' : 'sider.locale.inherit') }}
+    </button>
+    <p v-if="error" role="status">{{ error }}</p>
   </div>
 </template>
 
@@ -199,5 +194,15 @@ function selectLocale(v: I18nType.Locale) {
   padding: 0 10px;
   color: var(--subtle-text-color);
   user-select: none;
+}
+
+.locale-reset {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.locale-menu button:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
 </style>

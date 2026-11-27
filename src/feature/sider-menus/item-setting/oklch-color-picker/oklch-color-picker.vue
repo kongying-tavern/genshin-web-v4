@@ -13,6 +13,7 @@ const SIZE = 180
 const l = defineModel<number>('l', { default: 0.6 })
 const c = defineModel<number>('c', { default: 0.1 })
 const h = defineModel<number>('h', { default: 48 })
+const emit = defineEmits<{ begin: []; commit: []; cancel: [] }>()
 
 // 子组件模板 ref
 const chromaCanvasComp = ref<InstanceType<typeof ChromaHueCanvas>>()
@@ -32,6 +33,35 @@ const { lThumbTop, lGradient, onLDown, onLMove, onLUp } = useLightnessSlider(lSl
 
 // Hex 双向桥接
 const { hex } = useOklchHex(l, c, h)
+
+let editingHex = false
+function beginHex() {
+  if (editingHex) return
+  editingHex = true
+  emit('begin')
+}
+
+function cancelHex() {
+  if (!editingHex) return
+  editingHex = false
+  emit('cancel')
+}
+
+function changeHex(value: string) {
+  if (hex.value.toLowerCase() === value.toLowerCase()) return cancelHex()
+  beginHex()
+  hex.value = value
+  editingHex = false
+  emit('commit')
+}
+
+function beginDrag(event: PointerEvent, onDown: (event: PointerEvent) => void) {
+  // 先提交正在输入的 Hex 值，再为新的拖动捕获修订号。
+  if (editingHex && document.activeElement instanceof HTMLInputElement)
+    document.activeElement.blur()
+  emit('begin')
+  onDown(event)
+}
 </script>
 
 <template>
@@ -43,10 +73,10 @@ const { hex } = useOklchHex(l, c, h)
         :thumb-left="thumbLeft"
         :thumb-top="thumbTop"
         :size="SIZE"
-        @pointerdown="onCanvasDown"
+        @pointerdown="beginDrag($event, onCanvasDown)"
         @pointermove="onCanvasMove"
-        @pointerup="onCanvasUp"
-        @pointercancel="onCanvasUp"
+        @pointerup="onCanvasUp() && emit('commit')"
+        @pointercancel="onCanvasUp() && emit('cancel')"
       />
 
       <!-- 亮度 (L) 滑块 -->
@@ -55,14 +85,22 @@ const { hex } = useOklchHex(l, c, h)
         :l-thumb-top="lThumbTop"
         :l-gradient="lGradient"
         :size="SIZE"
-        @pointerdown="onLDown"
+        @pointerdown="beginDrag($event, onLDown)"
         @pointermove="onLMove"
-        @pointerup="onLUp"
-        @pointercancel="onLUp"
+        @pointerup="onLUp() && emit('commit')"
+        @pointercancel="onLUp() && emit('cancel')"
       />
     </div>
 
     <!-- Hex 输入 + 数值显示 -->
-    <HexDisplay :hex="hex" :l="l" :c="c" :h="h" @update:hex="hex = $event" />
+    <HexDisplay
+      :hex="hex"
+      :l="l"
+      :c="c"
+      :h="h"
+      @input="beginHex"
+      @focusout="cancelHex"
+      @update:hex="changeHex"
+    />
   </div>
 </template>

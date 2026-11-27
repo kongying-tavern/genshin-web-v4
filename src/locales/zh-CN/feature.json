@@ -1,5 +1,7 @@
 {
   "sider.locale.search.placeholder": "搜索语言（名称 / 代码）",
   "sider.locale.list.empty": "没有匹配的语言",
+  "sider.locale.reset": "恢复默认语言",
+  "sider.locale.inherit": "使用设备语言",
   "sider.filter.area.title": "地区"
 }

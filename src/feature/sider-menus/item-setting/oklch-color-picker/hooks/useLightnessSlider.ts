@@ -33,7 +33,9 @@ export function useLightnessSlider(
   }
 
   function onLUp() {
+    const wasDragging = draggingL
     draggingL = false
+    return wasDragging
   }
 
   const lThumbTop = computed(() => `${(1 - l.value) * 100}%`)

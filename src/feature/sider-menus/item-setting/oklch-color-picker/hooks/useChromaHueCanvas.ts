@@ -35,7 +35,7 @@ export function useChromaHueCanvas(
     const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
     const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
     c.value = x * MAX_CHROMA
-    h.value = y * 360
+    h.value = Math.min(y * 360, 359.999)
   }
 
   function onCanvasDown(e: PointerEvent) {
@@ -49,7 +49,9 @@ export function useChromaHueCanvas(
   }
 
   function onCanvasUp() {
+    const wasDragging = draggingCanvas
     draggingCanvas = false
+    return wasDragging
   }
 
   const thumbLeft = computed(() => `${(c.value / MAX_CHROMA) * 100}%`)

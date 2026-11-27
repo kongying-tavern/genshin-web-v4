@@ -1,11 +1,8 @@
-import { useLocalStorage, useUrlSearchParams } from '@vueuse/core'
+import { useUrlSearchParams } from '@vueuse/core'
 import { defineStore } from 'pinia'
-import { StorageKey } from '@/shared/enums/storage-key'
 
 export const useUrlSearchStore = defineStore('url-search', () => {
   const params = useUrlSearchParams('history')
-
-  const locale = useLocalStorage<I18nType.Locale>(StorageKey.LOCALE, 'zh-CN')
 
   const sider = computed<string | null>({
     get: () => {
@@ -26,7 +23,6 @@ export const useUrlSearchStore = defineStore('url-search', () => {
   })
 
   return {
-    locale,
     sider,
     collapsed,
   }

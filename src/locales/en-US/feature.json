@@ -1,6 +1,7 @@
 {
   "sider.locale.search.placeholder": "Search language (name / code)",
   "sider.locale.list.empty": "No matching languages",
+  "sider.locale.reset": "Restore default language",
+  "sider.locale.inherit": "Use device language",
   "sider.filter.area.title": "Area"
 }
-

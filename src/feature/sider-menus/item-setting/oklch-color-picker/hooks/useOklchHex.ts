@@ -11,7 +11,8 @@ export function useOklchHex(l: Ref<number>, c: Ref<number>, h: Ref<number>) {
       if (!parsed) return
       const oklch = toOklch(parsed)
       if (!oklch || oklch.l === undefined) return
-      l.value = oklch.l
+      // 浮点转换可使纯白的亮度略大于 1。
+      l.value = Math.max(0, Math.min(1, oklch.l))
       c.value = oklch.c ?? 0
       h.value = (((oklch.h ?? 0) % 360) + 360) % 360
     },
