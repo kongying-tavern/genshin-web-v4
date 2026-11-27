@@ -48,11 +48,11 @@ export class MapCamera {
   }
 
   /** Return props to submit together with the tiles and markers for the new scene. */
-  setScene(tileset: ResolvedTileset, debug = false): CameraProps | undefined {
+  setScene(tileset: ResolvedTileset, allowCameraOutsideTileset = false): CameraProps | undefined {
     if (this.#disposed) return
     const [left, top] = tileset.tilesOffset
     const [width, height] = tileset.size
-    const bounds: Bounds | undefined = debug
+    const bounds: Bounds | undefined = allowCameraOutsideTileset
       ? undefined
       : [
           [left, top],

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { getTile, isKnownMissingTile } from '@/api/services/assets/tile-resource'
-import { useFilterStore, useIconStore } from '@/stores'
+import { useFilterStore, useIconStore, useSettingStore } from '@/stores'
 import { ICON_STATE } from '@/stores/icon'
 import { SiderToolbar } from './components'
 import { createGenshinMap } from './core/genshin-map'
@@ -23,17 +23,16 @@ const areaCode = defineModel<string | undefined>('areaCode', {
 
 const filterStore = useFilterStore()
 const iconStore = useIconStore()
+const settings = useSettingStore()
 
 const root = useTemplateRef('root')
 const canvas = useTemplateRef('canvas')
-const debug = import.meta.env.DEV
-  ? { showTile: true, showBounds: true, showLayout: true, showTileIndex: true }
-  : undefined
 
 onMounted(() => {
   const map = createGenshinMap({
     root: root.value!,
     canvas: canvas.value!,
+    allowCameraOutsideTileset: import.meta.env.DEV,
     loadTile: getTile,
     isTileMissing: isKnownMissingTile,
   })
@@ -43,13 +42,17 @@ onMounted(() => {
       () => filterStore.result,
       () => iconStore.textureUrl,
       () => iconStore.mapping,
+      () => settings.get('map.showTile'),
+      () => settings.get('map.showLayout'),
+      () => settings.get('map.showTileIndex'),
+      () => settings.get('map.showBounds'),
     ],
-    ([tileset, markers, url, mapping]) => {
+    ([tileset, markers, url, mapping, showTile, showLayout, showTileIndex, showBounds]) => {
       map.setScene({
         tileset,
         markers,
         atlas: url ? { url, mapping, maxStateBits: ICON_STATE.length } : null,
-        debug,
+        debug: { showTile, showLayout, showTileIndex, showBounds },
       })
     },
     { immediate: true },

@@ -17,6 +17,8 @@ export interface GenshinMapOptions extends TileSource {
   canvas: HTMLCanvasElement
   /** Element that publishes map state. Defaults to the canvas itself. */
   root?: HTMLElement
+  /** Defaults to free movement for scenes with debug options. */
+  allowCameraOutsideTileset?: boolean
   onMarkerHover?: (hit: MarkerHit | null) => void
   onMarkerClick?: (hit: MarkerHit) => void
   onMarkerDragStart?: (hit: MarkerHit) => void
@@ -155,7 +157,7 @@ export function createGenshinMap(options: GenshinMapOptions) {
 
   function renderScene(next: MapScene) {
     const layers = buildLayers(next)
-    const view = camera.setScene(next.tileset, !!next.debug)
+    const view = camera.setScene(next.tileset, options.allowCameraOutsideTileset ?? !!next.debug)
     if (view || deck.props.layers !== layers) deck.setProps({ ...view, layers })
     const command = pendingCameraCommand
     pendingCameraCommand = undefined
