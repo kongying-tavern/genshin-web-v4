@@ -1,22 +1,7 @@
-import {
-  CompositeLayer,
-  TileLayer,
-  BitmapLayer,
-  LineLayer,
-  PolygonLayer,
-  TextLayer,
-  LayerContext,
-} from 'deck.gl'
-import type { CompositeLayerProps, Layer, UpdateParameters } from 'deck.gl'
-import Api from '@/api'
-import type { GenshinDeck } from '../../core/genshin-deck'
-import type { ResolvedTileset } from '../../types'
-import { GenshinLayer } from '../../types'
-import { onReady } from '../../utils'
-import { easeOutQuart } from '../../utils/transition-easing'
+import { CompositeLayer, TileLayer, BitmapLayer, LineLayer, PolygonLayer, TextLayer } from 'deck.gl'
+import type { Layer, UpdateParameters } from 'deck.gl'
+import type { ResolvedTileset, TileLoader } from '../../types'
 
-/** 符合 Genshin Tileset 格式的资源地址 */
-const BASE_URL = import.meta.env.VITE_SERVICE_RESOURCE_URL
 /** 缩放偏移量 */
 const ZOOM_MAPPING = 13
 /** TileLayer 的最小/最大 tile z（与 createTileLayer 的 minZoom/maxZoom 对齐） */
@@ -38,18 +23,12 @@ export interface TileLayerDebugOptions {
 
 export interface GenshinTileLayerProps {
   data: ResolvedTileset
-  visible: boolean
+  loadTile: TileLoader
   debug?: TileLayerDebugOptions
-  bounds: [min: [number, number], max: [number, number]]
-  initViewState: {
-    target: [number, number]
-    zoom: number
-  }
 }
 
 interface TileData {
   byteLength: number
-  url: string
   image: ImageBitmap
 }
 
@@ -59,8 +38,6 @@ interface TileExtent {
   ymin: number
   ymax: number
 }
-
-type TileIndex = Parameters<TileLayer['getTileData']>[0]['index']
 
 /** 计算 tile 图层边界 */
 const getExtent = (data: ResolvedTileset): TileExtent => {
@@ -139,44 +116,31 @@ const buildTileLabels = (extent: TileExtent, z: number): TileLabel[] => {
   return labels
 }
 
-const getInitTarget = (data: ResolvedTileset): [number, number] => {
-  if (!data.settings?.center) {
-    return [0, 0]
-  }
-  const [x, y] = data.settings.center
-  const [ox, oy] = data.center
-  return [x + ox, y + oy]
-}
-
-/** 计算 tile 块的 url */
-const getTileUrl = (data: ResolvedTileset, index: TileIndex): string => {
-  const { x, y, z } = index
-  const url = `${BASE_URL}/tiles_${data.pathId}/${z + ZOOM_MAPPING}/${x}_${y}.png`
-  return url
-}
-
-const createTileLayer = (tileset: ResolvedTileset, visible: boolean) => {
+const createTileLayer = (
+  id: string,
+  tileset: ResolvedTileset,
+  visible: boolean,
+  loadTile: TileLoader,
+) => {
   const { xmax, xmin, ymax, ymin } = getExtent(tileset)
 
   const tileLayer = new TileLayer<TileData | null>({
-    id: `TileLayer(${tileset.pathId})`,
+    id: `${id}-${encodeURIComponent(tileset.pathId)}/${encodeURIComponent(tileset.extension)}`,
     data: null,
     visible,
-    minZoom: -3,
-    maxZoom: 0,
-    tileSize: 256,
+    minZoom: TILE_MIN_ZOOM,
+    maxZoom: TILE_MAX_ZOOM,
+    tileSize: TILE_PIXEL_SIZE,
     extent: [xmin, ymin, xmax, ymax],
     refinementStrategy: 'best-available',
-    maxCacheByteSize: Number.MAX_SAFE_INTEGER,
-    maxCacheSize: 512 * 2 ** 20, // 512 MiB
+    maxCacheByteSize: 512 * 2 ** 20,
     maxRequests: 64,
     getTileData: async ({ index, signal }) => {
       if (signal?.aborted) {
         return null
       }
       try {
-        const url = getTileUrl(tileset, index)
-        const bmp = await Api.assets.getTile(
+        const bmp = await loadTile(
           {
             pathId: tileset.pathId,
             x: index.x,
@@ -187,11 +151,14 @@ const createTileLayer = (tileset: ResolvedTileset, visible: boolean) => {
           },
           signal,
         )
+        if (signal?.aborted) {
+          bmp.close()
+          signal.throwIfAborted()
+        }
         return {
           byteLength: bmp.width * bmp.height * 4,
           image: bmp,
-          url,
-        } as TileData
+        }
       } catch (err) {
         // 重新抛出 abort 错误，让 deck.gl 通过 _isCancelled 机制正确处理
         if (signal?.aborted) {
@@ -200,7 +167,8 @@ const createTileLayer = (tileset: ResolvedTileset, visible: boolean) => {
         return null
       }
     },
-    renderSubLayers: ({ data, tile }) => {
+    onTileUnload: (tile) => tile.content?.image.close(),
+    renderSubLayers: ({ id, data, tile }) => {
       if (!data || typeof data === 'string') {
         return null
       }
@@ -209,7 +177,7 @@ const createTileLayer = (tileset: ResolvedTileset, visible: boolean) => {
         1: { 0: xmax, 1: ymax },
       } = tile.boundingBox
       return new BitmapLayer({
-        id: `BitmapLayer(${data.url})`,
+        id,
         image: data.image,
         bounds: [xmin, ymax, xmax, ymin],
       })
@@ -219,52 +187,33 @@ const createTileLayer = (tileset: ResolvedTileset, visible: boolean) => {
   return tileLayer
 }
 
-export class GenshinTileLayer
-  extends CompositeLayer<GenshinTileLayerProps>
-  implements GenshinLayer
-{
+export class GenshinTileLayer extends CompositeLayer<GenshinTileLayerProps> {
   static layerName = 'GenshinTileLayer'
 
-  constructor(data: ResolvedTileset, visible = true, debug?: TileLayerDebugOptions) {
-    const { xmax, xmin, ymax, ymin } = getExtent(data)
-    super({
-      id: 'GenshinTileLayer',
-      data,
-      visible,
-      debug,
-      bounds: [
-        [xmin, ymin],
-        [xmax, ymax],
-      ],
-      initViewState: {
-        target: getInitTarget(data),
-        zoom: data.settings?.zoom ?? -1,
-      },
-    })
-  }
-
-  #rIC: number | null = null
-
-  shouldUpdateState(
-    params: UpdateParameters<Layer<GenshinTileLayerProps & Required<CompositeLayerProps>>>,
-  ): boolean {
-    return this.props.debug
-      ? params.changeFlags.somethingChanged
-      : params.changeFlags.propsOrDataChanged
+  override shouldUpdateState({ changeFlags, context }: UpdateParameters<this>): boolean {
+    if (changeFlags.propsOrDataChanged) return true
+    const { debug } = this.props
+    return Boolean(
+      changeFlags.viewportChanged &&
+      (debug?.showLayout || debug?.showTileIndex) &&
+      this.state.debugZoom !== getEffectiveTileZoom(context.viewport.zoom),
+    )
   }
 
   override renderLayers() {
-    const { data, visible, debug } = this.props
+    const { data, visible, debug, loadTile, id } = this.props
     const extent = getExtent(data)
-    const layers: Layer[] = !debug || debug.showTile ? [createTileLayer(data, visible)] : []
+    const layers: Layer[] =
+      !debug || debug.showTile ? [createTileLayer(id, data, visible, loadTile)] : []
 
     if (debug) {
       const z = getEffectiveTileZoom(this.context.viewport.zoom)
+      this.state.debugZoom = z
 
       if (debug.showLayout) {
         layers.push(
           new LineLayer<GridLayoutLine>({
-            id: 'debug-tile-layout',
+            id: `${id}-layout`,
             visible,
             data: buildGridLayout(extent, z),
             getSourcePosition: (d) => d.sourcePosition,
@@ -286,7 +235,7 @@ export class GenshinTileLayer
         ]
         layers.push(
           new PolygonLayer<[number, number][]>({
-            id: 'debug-tile-bounds',
+            id: `${id}-bounds`,
             visible,
             data: [ring],
             getPolygon: (d) => d,
@@ -303,7 +252,7 @@ export class GenshinTileLayer
       if (debug.showTileIndex) {
         layers.push(
           new TextLayer<TileLabel>({
-            id: 'debug-tile-info',
+            id: `${id}-labels`,
             visible,
             data: buildTileLabels(extent, z),
             getPosition: (d) => d.position,
@@ -319,51 +268,5 @@ export class GenshinTileLayer
     }
 
     return layers
-  }
-
-  finalizeState(context: LayerContext): void {
-    super.finalizeState(context)
-    if (this.#rIC) {
-      cancelIdleCallback(this.#rIC)
-    }
-  }
-
-  async applyDeck(deck: GenshinDeck) {
-    const { bounds, initViewState, debug } = this.props
-    await onReady(deck, {
-      onSchedulerUpdate: (rIC) => {
-        this.#rIC = rIC
-      },
-    })
-    deck.setProps({
-      controller: {
-        dragMode: 'pan',
-        dragRotate: false,
-        inertia: 500,
-        touchRotate: false,
-        maxBounds: debug ? undefined : bounds,
-        scrollZoom: false,
-      },
-    })
-    const fromViewState = deck.getLiveViewState()
-    if (!fromViewState?.target) {
-      console.log('init viewState')
-      deck.setProps({
-        initialViewState: {
-          target: initViewState.target,
-          zoom: 0,
-        },
-      })
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    deck.setProps({
-      initialViewState: {
-        ...initViewState,
-        maxZoom: 2,
-        minZoom: -4,
-        transitionEasing: easeOutQuart,
-        transitionDuration: 500,
-      },
-    })
   }
 }

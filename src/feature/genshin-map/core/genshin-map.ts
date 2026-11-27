@@ -1,0 +1,200 @@
+import { Deck, OrthographicView } from '@deck.gl/core'
+import { createGenshinScene } from '../layers'
+import type { MarkerThin, TileLoader } from '../types'
+import { MapCamera, type CameraSnapshot } from './camera'
+import { attachMapControl, getMapControl, type MapControlState } from './map-control'
+import type { MapScene } from './scene'
+
+export interface MarkerHit {
+  marker: MarkerThin
+  /** CSS pixels relative to the canvas. */
+  screen: [number, number]
+  /** Position under the pointer in the map's coordinate system. */
+  coordinate: number[] | null
+}
+
+export interface GenshinMapOptions {
+  canvas: HTMLCanvasElement
+  /** Element that publishes map state. Defaults to the canvas itself. */
+  root?: HTMLElement
+  loadTile: TileLoader
+  onMarkerHover?: (hit: MarkerHit | null) => void
+  onMarkerClick?: (hit: MarkerHit) => void
+  onMarkerDragStart?: (hit: MarkerHit) => void
+  onMarkerDrag?: (hit: MarkerHit) => void
+  onMarkerDragEnd?: (hit: MarkerHit) => void
+}
+
+/** Mount one map. Scene inputs are immutable snapshots owned by the caller. */
+export function createGenshinMap(options: GenshinMapOptions) {
+  const { canvas, root = canvas } = options
+  if (getMapControl(root)) throw new Error('This map root is already mounted.')
+
+  let scene: MapScene | undefined
+  let ready = false
+  let disposed = false
+  let interacting = false
+  let hoveredMarkerId: string | null = null
+  let pendingFrame: number | undefined
+  let pendingCameraCommand: (() => void) | undefined
+
+  function reflectNextFrame() {
+    if (disposed || pendingFrame !== undefined) return
+    pendingFrame = requestAnimationFrame(() => {
+      pendingFrame = undefined
+      binding.refresh()
+    })
+  }
+
+  function clearHover() {
+    if (hoveredMarkerId === null) return
+    hoveredMarkerId = null
+    options.onMarkerHover?.(null)
+  }
+
+  const buildLayers = createGenshinScene({
+    loadTile: options.loadTile,
+    onMarkerEvent(type, info) {
+      if (disposed) return
+      const hit: MarkerHit | null = info.object
+        ? { marker: info.object, screen: [info.x, info.y], coordinate: info.coordinate ?? null }
+        : null
+      if (type === 'hover') {
+        const id = hit?.marker.id ?? null
+        if (id !== hoveredMarkerId) {
+          hoveredMarkerId = id
+          reflectNextFrame()
+        }
+        options.onMarkerHover?.(hit)
+      } else if (hit) {
+        switch (type) {
+          case 'click':
+            options.onMarkerClick?.(hit)
+            break
+          case 'dragStart':
+            options.onMarkerDragStart?.(hit)
+            break
+          case 'drag':
+            options.onMarkerDrag?.(hit)
+            break
+          case 'dragEnd':
+            options.onMarkerDragEnd?.(hit)
+            break
+        }
+      }
+    },
+  })
+
+  const deck = new Deck<OrthographicView>({
+    canvas,
+    views: new OrthographicView(),
+    onLoad() {
+      if (disposed) return
+      ready = true
+      if (scene) renderScene(scene)
+      binding.refresh()
+    },
+    onViewStateChange({ viewState }) {
+      camera.acceptViewState(viewState)
+      reflectNextFrame()
+    },
+    onInteractionStateChange(state) {
+      if (disposed) return
+      const changing = Boolean(
+        state.inTransition ||
+        state.isDragging ||
+        state.isPanning ||
+        state.isZooming ||
+        state.isRotating,
+      )
+      if (interacting === changing) return
+      interacting = changing
+      if (changing) clearHover()
+      deck.setProps({ _pickable: !changing })
+      reflectNextFrame()
+    },
+    getCursor: ({ isDragging, isHovering }) =>
+      isDragging ? 'grabbing' : isHovering ? 'pointer' : 'default',
+  })
+  const camera = new MapCamera(canvas, (props) => {
+    deck.setProps(props)
+    reflectNextFrame()
+  })
+
+  function getState(): MapControlState {
+    return {
+      ready: ready && !!scene,
+      areaId: scene?.tileset.id ?? null,
+      camera: ready && scene ? camera.getSnapshot() : null,
+      markerCount: scene?.markers.length ?? 0,
+      atlasReady: !!scene?.atlas,
+      hoveredMarkerId,
+      interacting,
+    }
+  }
+
+  const binding = attachMapControl(root, {
+    getState,
+    getMarkers: () => scene?.markers ?? [],
+    setCamera: (view) => camera.flyTo(view, 0),
+    resetCamera: () => camera.reset(0),
+    focusMarker(id) {
+      const marker = scene?.markers.find((item) => item.id === id)
+      if (!scene || !marker) return false
+      const [ox, oy] = scene.tileset.center
+      camera.flyTo(
+        {
+          target: [marker.pos[0] + ox, marker.pos[1] + oy],
+          zoom: camera.getSnapshot().zoom,
+        },
+        0,
+      )
+      return true
+    },
+  })
+
+  function renderScene(next: MapScene) {
+    const layers = buildLayers(next)
+    const view = camera.setScene(next.tileset, !!next.debug)
+    if (view || deck.props.layers !== layers) deck.setProps({ ...view, layers })
+    const command = pendingCameraCommand
+    pendingCameraCommand = undefined
+    command?.()
+  }
+
+  function moveCamera(command: () => void) {
+    if (disposed) return
+    if (ready && scene) command()
+    else pendingCameraCommand = command
+  }
+
+  return {
+    control: binding.handle,
+    camera: {
+      flyTo: (view: CameraSnapshot, duration?: number) =>
+        moveCamera(() => camera.flyTo(view, duration)),
+      reset: (duration?: number) => moveCamera(() => camera.reset(duration)),
+      getSnapshot: () => camera.getSnapshot(),
+    },
+    setScene(next: MapScene) {
+      if (disposed) return
+      const previous = scene
+      scene = next
+      if (previous && previous.tileset.id !== next.tileset.id) pendingCameraCommand = undefined
+      if (previous?.tileset.id !== next.tileset.id || previous?.markers !== next.markers)
+        clearHover()
+      if (ready) renderScene(next)
+      binding.refresh()
+    },
+    dispose() {
+      if (disposed) return
+      disposed = true
+      pendingCameraCommand = undefined
+      if (pendingFrame !== undefined) cancelAnimationFrame(pendingFrame)
+      binding.dispose()
+      camera.dispose()
+      deck.finalize()
+      scene = undefined
+    },
+  }
+}

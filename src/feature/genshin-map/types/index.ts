@@ -6,5 +6,6 @@ export type {
   TilesetLayerRenderProps,
   TileLayerFactoryConfig,
   TileGridData,
+  TileLoader,
 } from './tile-layer'
-export type { GenshinLayer } from './genshin-layer'
+export type { MarkerThin, MapMarkerEventName, MapMarkerEventHandler } from './marker'

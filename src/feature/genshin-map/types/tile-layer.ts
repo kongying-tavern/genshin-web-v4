@@ -50,6 +50,11 @@ export interface TilesetMeta {
   origin: [x: number, y: number]
 }
 
+export type TileLoader = (
+  query: { pathId: string; x: number; y: number; z: number; zMapping: number; extension: string },
+  signal?: AbortSignal,
+) => Promise<ImageBitmap>
+
 /** TileLayer 子图层属性 */
 export interface TileSublayerProps {
   byteLength: number | null

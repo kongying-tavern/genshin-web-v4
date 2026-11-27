@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import type { OrthographicViewState } from 'deck.gl'
+import { getTile } from '@/api/services/assets/apiDefinitions'
 import { useFilterStore, useIconStore } from '@/stores'
+import { ICON_STATE } from '@/stores/icon'
 import { SiderToolbar } from './components'
-import DeckGl from './elements/deck-gl.vue'
-import MarkerLayer from './elements/marker-layer.vue'
-import ScrollZoomController from './elements/scroll-zoom-controller.vue'
-import TileLayer from './elements/tile-layer.vue'
+import { createGenshinMap } from './core/genshin-map'
 import type { ResolvedTileset } from './types'
 
 const ItemFilter = defineAsyncComponent(() => import('@/feature/sider-menus/item-filter/index.vue'))
@@ -14,7 +12,7 @@ const ItemSetting = defineAsyncComponent(
   () => import('@/feature/sider-menus/item-setting/index.vue'),
 )
 
-defineProps<{
+const props = defineProps<{
   tileset: ResolvedTileset
 }>()
 
@@ -26,16 +24,41 @@ const areaCode = defineModel<string | undefined>('areaCode', {
 const filterStore = useFilterStore()
 const iconStore = useIconStore()
 
-const renderMarkers = computed(() =>
-  filterStore.result.toSorted((a, b) => {
-    return a.pos[1] - b.pos[1]
-  }),
-)
+const root = useTemplateRef('root')
+const canvas = useTemplateRef('canvas')
+const debug = import.meta.env.DEV
+  ? { showTile: true, showBounds: true, showLayout: true, showTileIndex: true }
+  : undefined
+
+onMounted(() => {
+  const map = createGenshinMap({ root: root.value!, canvas: canvas.value!, loadTile: getTile })
+  const stop = watch(
+    [
+      () => props.tileset,
+      () => filterStore.result,
+      () => iconStore.textureUrl,
+      () => iconStore.mapping,
+    ],
+    ([tileset, markers, url, mapping]) => {
+      map.setScene({
+        tileset,
+        markers,
+        atlas: url ? { url, mapping, maxStateBits: ICON_STATE.length } : null,
+        debug,
+      })
+    },
+    { immediate: true },
+  )
+  onBeforeUnmount(() => {
+    stop()
+    map.dispose()
+  })
+})
 </script>
 
 <template>
-  <DeckGl v-slot="{ deck, canvas }">
-    <ScrollZoomController :deck="deck" :target="canvas" />
+  <div ref="root" class="fixed w-100dvw h-100dvh overflow-hidden bg-black truncate">
+    <canvas ref="canvas" />
     <SiderToolbar>
       <template #filter>
         <ItemFilter v-model:area-code="areaCode" />
@@ -47,19 +70,5 @@ const renderMarkers = computed(() =>
         <ItemSetting />
       </template>
     </SiderToolbar>
-    <TileLayer
-      :deck="deck"
-      :index="0"
-      :data="tileset"
-      :debug="{ showTile: true, showBounds: true, showLayout: true, showTileIndex: true }"
-    />
-    <MarkerLayer
-      :deck="deck"
-      :index="1"
-      :data="renderMarkers"
-      :position-offset="tileset.center"
-      :icon-atlas="iconStore.textureUrl"
-      :icon-mapping="iconStore.mapping"
-    />
-  </DeckGl>
+  </div>
 </template>

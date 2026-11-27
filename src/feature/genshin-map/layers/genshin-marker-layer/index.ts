@@ -1,6 +1,6 @@
 import { CompositeLayer, IconLayer, ScatterplotLayer } from 'deck.gl'
 import type { Layer, LayersList, CompositeLayerProps, IconLayerProps, Accessor } from 'deck.gl'
-import type { MarkerThin } from '@/stores/marker'
+import type { MarkerThin } from '../../types'
 import mixtureFs from './mixture-icon-layer.fs.glsl?raw'
 import { mixtureUniforms } from './mixture-icon-layer.uniforms'
 
@@ -168,14 +168,10 @@ const getMarkerTopMask = (marker: MarkerThin): number => {
 export class GenshinMarkerLayer extends CompositeLayer<GenshinMarkerLayerProps> {
   static layerName = 'GenshinMarkerLayer'
 
-  constructor(props: GenshinMarkerLayerProps) {
-    super(props)
-  }
-
   #createPlaceholderLayer(param: { data: MarkerThin[]; offset: [number, number] }) {
     const [ox = 0, oy = 0] = param.offset
     return new ScatterplotLayer<MarkerThin>({
-      id: 'GenshinMarkerLayer-Scatterplot',
+      id: `${this.id}-placeholder`,
       data: param.data,
       stroked: true,
       getPosition: ({ pos }) => [pos[0] + ox, pos[1] + oy],
@@ -210,7 +206,8 @@ export class GenshinMarkerLayer extends CompositeLayer<GenshinMarkerLayerProps> 
       getBottomMask: param.getBottomMask ?? 0b01,
       getTopMask: param.getTopMask ?? getMarkerTopMask,
       maxStateBits: param.maxStateBits,
-      id: 'GenshinMarkerLayer-MixtureIcon',
+      // 状态纹理数编译进 shader，改变位数时需要创建新的模型。
+      id: `${this.id}-icons-${param.maxStateBits ?? 8}`,
       data: param.data,
       iconAtlas: param.iconAtlas,
       iconMapping: param.iconMapping,
