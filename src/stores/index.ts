@@ -1,5 +1,6 @@
 export { useConfigStore } from './config'
 export { useUserStore } from './user'
+export { useSettingStore } from './setting'
 export { useUrlSearchStore } from './url-search'
 export { useIconStore } from './icon'
 export { useMarkerStore } from './marker'
