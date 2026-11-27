@@ -20,20 +20,19 @@ export const alovaInstance = createAlova({
       throw new Error(res.statusText || `status ${res.status}`)
     }
     const contentType = res.headers.get('content-type')
-    if (!contentType?.startsWith('application/json')) {
+    if (!method.meta?.withContentHash && !contentType?.startsWith('application/json')) {
       return res
     }
 
-    const json = await res.json()
-    if (!method.meta?.responseSchema) {
-      return json
-    }
+    const bytes = method.meta?.withContentHash ? await res.arrayBuffer() : undefined
+    const json = bytes ? JSON.parse(new TextDecoder().decode(bytes)) : await res.json()
+    const data = method.meta?.responseSchema ? method.meta.responseSchema.parse(json) : json
+    if (!bytes) return data
 
-    const { data, error } = method.meta.responseSchema.safeParse(json)
-    if (error) {
-      throw new Error(error.message)
-    }
-
-    return data
+    // 哈希覆盖配置文件原文，包括当前 schema 未使用的字段。
+    const digest = await globalThis.crypto?.subtle?.digest('SHA-256', bytes)
+    const hash =
+      digest && Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
+    return { data, hash }
   },
 })

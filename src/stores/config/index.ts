@@ -1,6 +1,6 @@
-import { useRequest } from 'alova/client'
 import { defineStore } from 'pinia'
-import Api from '@/api'
+import type { AppConfig } from '@/api/services/config/schema'
+import { useWebappConfig } from '@/api/services/config/snapshot'
 import type { ResolvedTileset } from '@/feature/genshin-map/types'
 import { parseTilesConfigs } from './merge'
 
@@ -8,14 +8,8 @@ import { parseTilesConfigs } from './merge'
  * 应用前置配置
  */
 export const useConfigStore = defineStore('config', () => {
-  const {
-    data: config,
-    loading,
-    error,
-    send,
-  } = useRequest(Api.config.getAppConfig(), {
-    initialData: () => ({}),
-  })
+  const { snapshot, loading, error, reload: loadConfig } = useWebappConfig()
+  const config = computed<AppConfig>(() => snapshot.value?.data ?? {})
 
   const tiles = computed(() => {
     try {
@@ -29,12 +23,9 @@ export const useConfigStore = defineStore('config', () => {
     }
   })
 
-  const loadConfig = async () => {
-    await send()
-  }
-
   return {
-    config: computed(() => config.value),
+    config,
+    webappHash: computed(() => snapshot.value?.hash),
     loading,
     error,
     tiles,

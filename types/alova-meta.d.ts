@@ -5,6 +5,7 @@ declare module 'alova' {
   export interface AlovaCustomTypes {
     meta: {
       responseSchema?: ZodType
+      withContentHash?: boolean
     }
   }
 }
