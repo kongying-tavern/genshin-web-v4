@@ -35,6 +35,11 @@ const isMainPanelCollapsed = computed(() => {
   return collapsed.value || !sider.value
 })
 
+const settingsOpened = ref(false)
+watchEffect(() => {
+  if (!collapsed.value && sider.value === MENU_KEYS.SETTING) settingsOpened.value = true
+})
+
 const menuConfigMap = computed<Record<MENU_KEYS, MenuConfig>>(() => ({
   [MENU_KEYS.FILTER]: {
     label: t('filter'),
@@ -111,9 +116,11 @@ const toggleMenu = (key: MENU_KEYS) => {
     <div
       v-for="key in menuKeys"
       v-show="key === sider"
+      :inert="isMainPanelCollapsed"
       :key="key"
       :class="[
         'sider-toolbar-right',
+        key === MENU_KEYS.SETTING && 'sider-toolbar-settings',
         'absolute top-0 left-[var(--tap-width)]',
         'w-100 h-full flex flex-col',
         'bg-[--bg-level-2] border-r-1 border-[--border-color]',
@@ -127,7 +134,7 @@ const toggleMenu = (key: MENU_KEYS) => {
       </div>
       <Suspense>
         <template #fallback> Loading... </template>
-        <slot :name="key" />
+        <slot v-if="key !== MENU_KEYS.SETTING || settingsOpened" :name="key" />
       </Suspense>
     </div>
   </div>
@@ -167,6 +174,10 @@ const toggleMenu = (key: MENU_KEYS) => {
   clip-path: inset(0 0 0 0);
   opacity: 1;
   transition-delay: 150ms;
+}
+.sider-toolbar-settings {
+  max-width: calc(100dvw - var(--tap-width));
+  transition-property: clip-path, opacity;
 }
 .sider-toolbar-right.is-collapsed {
   clip-path: inset(0 50% 0 0);

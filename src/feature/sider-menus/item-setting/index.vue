@@ -3,7 +3,10 @@ import { computed, inject, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { useSettingStore } from '@/stores/setting'
 import WinuiSegmented from '@/ui/winui/winui-segmented.vue'
 import { OklchColorPicker } from './oklch-color-picker'
+import TileResourceCard from './tile-resource-card.vue'
 import { brandPreviewKey } from './use-appearance'
+
+defineProps<{ currentTileCode: string }>()
 
 const settings = useSettingStore()
 const inheritedLabel = computed(() =>
@@ -70,7 +73,7 @@ onBeforeUnmount(clearPreview)
 </script>
 
 <template>
-  <div>
+  <div class="settings-content min-h-0 overflow-y-auto pb-2">
     <div class="flex items-center justify-between mx-2">
       <span>主题色</span>
       <button
@@ -114,5 +117,15 @@ onBeforeUnmount(clearPreview)
     <p v-if="settings.errorFor('app.theme')" class="mx-2 text-xs" role="status">
       {{ settings.errorFor('app.theme') }}
     </p>
+    <TileResourceCard :current-tile-code="currentTileCode" />
   </div>
 </template>
+
+<style scoped>
+@media (max-width: 36rem) {
+  /* 避开固定在视口右下角的任务列表按钮。 */
+  .settings-content {
+    margin-bottom: calc(4rem + env(safe-area-inset-bottom));
+  }
+}
+</style>

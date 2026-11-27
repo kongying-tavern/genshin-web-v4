@@ -5,8 +5,10 @@ import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import type { Page } from 'playwright'
 import protobuf from 'protobufjs'
+import type { ConfigTileset } from '../../src/api/services/config/schema'
 import type { MapControlState } from '../../src/feature/genshin-map/core/map-control'
 import { openMapBrowser } from './browser'
+import { deferred } from './deferred'
 
 const mondstadt = 'A:MD:MENGDE'
 const liyue = 'A:LY:LIYUE'
@@ -23,7 +25,7 @@ async function waitForState(page: Page, expected: Partial<MapControlState>) {
   }, expected)
 }
 
-async function openMapPage(t: TestContext) {
+async function openMapPage(t: TestContext, systemTiles?: Record<string, ConfigTileset>) {
   const png = readFileSync(new URL('../../src/assets/unknown.png', import.meta.url))
   const markerType = protobuf
     .loadSync(
@@ -65,6 +67,7 @@ async function openMapPage(t: TestContext) {
       return bytes('image/png', png)
     switch (path) {
       case '/config/webapp.json':
+      case '/config/system.json':
         return json({
           tiles: {
             [mondstadt]: {
@@ -79,6 +82,7 @@ async function openMapPage(t: TestContext) {
               size: [2048, 2048],
               settings: { center: [30, 45], zoom: 0 },
             },
+            ...(path === '/config/system.json' && systemTiles),
           },
         })
       case '/main/oauth/token':
@@ -254,5 +258,136 @@ test('settings persist from the controls and apply on pages without a settings m
   )
   await page.emulateMedia({ colorScheme: 'light' })
   await page.locator('html.light[lang="en-US"]').waitFor()
+  assert.deepEqual(errors, [])
+})
+
+test('tile settings preload one file per tile code and index across areas and restore progress after reload', async (t) => {
+  const ruins = 'A:RU:RUINS'
+  const chamber = 'A:RU:CHAMBER'
+  const {
+    page,
+    requests: paths,
+    errors,
+  } = await openMapPage(t, {
+    [ruins]: { extend: 'ruins-floor', tilesOffset: [-256, -128], size: [768, 384] },
+    [chamber]: { extend: 'ruins-floor', tilesOffset: [768, 0], size: [256, 256] },
+    'ruins-floor': { extend: 'ruins-base' },
+    'ruins-base': { code: 'ruins' },
+    'island-base': { code: 'island', size: [256, 256] },
+  })
+  assert.equal(paths.has('/config/system.json'), false)
+  const requests: string[] = []
+  const failedTile = '13/1_0.png'
+  const missingTile = '13/3_0.png'
+  await page.route('**/tiles_ruins/**', async (route) => {
+    const tile = new URL(route.request().url()).pathname.split('/tiles_ruins/')[1]
+    const fail = tile === failedTile && !requests.includes(tile)
+    requests.push(tile)
+    if (fail) await route.fulfill({ status: 503 })
+    else if (tile === missingTile) await route.fulfill({ status: 404 })
+    else await route.continue()
+  })
+
+  const card = page.getByRole('region', { name: '瓦片资源管理' })
+  const scope = card.getByRole('combobox')
+  const preload = card.getByRole('button', { name: '预加载', exact: true })
+  const levels = card.getByRole('progressbar')
+  const readLevels = () =>
+    levels.evaluateAll((bars) =>
+      bars.map((bar) => [
+        Number(bar.getAttribute('aria-valuenow')),
+        Number(bar.getAttribute('aria-valuemax')),
+      ]),
+    )
+  const openCard = async () => {
+    await page.locator('.collapse-button').click()
+    await page.locator('.sider-button').filter({ hasText: '设置' }).click()
+    await card.waitFor()
+  }
+
+  await page.setViewportSize({ width: 375, height: 700 })
+  await openCard()
+  assert.equal(await scope.inputValue(), 'surface')
+  assert.deepEqual(
+    (await scope.getByRole('option').allTextContents()).map((s) => s.trim()).sort(),
+    ['island', 'ruins', 'surface'],
+  )
+  assert.equal(paths.has('/config/system.json'), true)
+  await card
+    .locator('[role="progressbar"][aria-valuenow]:not([aria-valuenow="0"])')
+    .first()
+    .waitFor()
+  await scope.selectOption('ruins')
+  await preload.click()
+  const retry = card.getByRole('button', { name: '重试失败瓦片' })
+  await retry.waitFor()
+  assert.deepEqual(await readLevels(), [
+    [4, 4],
+    [4, 4],
+    [5, 5],
+    [5, 6],
+  ])
+  const expected: string[] = []
+  for (const z of [10, 11, 12, 13]) {
+    for (const x of z === 13 ? [-1, 0, 1] : [-1, 0]) {
+      for (const y of [-1, 0]) expected.push(`${z}/${x}_${y}.png`)
+    }
+  }
+  expected.push('12/1_0.png', '13/3_0.png')
+  assert.deepEqual([...requests].sort(), expected.sort())
+  await retry.click()
+  await preload.waitFor()
+  assert.deepEqual(await readLevels(), [
+    [4, 4],
+    [4, 4],
+    [5, 5],
+    [6, 6],
+  ])
+  assert.equal(await preload.isDisabled(), true)
+  assert.equal(requests.length, expected.length + 1)
+  assert.equal(requests.at(-1), failedTile)
+  assert.equal(await page.locator('[data-genshin-map]').getAttribute('data-map-area'), mondstadt)
+
+  await page.reload()
+  await openCard()
+  await scope.selectOption('ruins')
+  await card.locator('[role="progressbar"][aria-valuenow="6"][aria-valuemax="6"]').waitFor()
+  assert.equal(await preload.isDisabled(), true)
+  assert.equal(requests.length, expected.length + 1)
+  assert.deepEqual(errors, [])
+})
+
+test('switching areas on the same tile map keeps the current preload running', async (t) => {
+  const { page, errors } = await openMapPage(t)
+  await page.route('**/config/system.json', (route) => route.fulfill({ status: 503 }), { times: 1 })
+  await page.locator('.collapse-button').click()
+  await page.locator('.sider-button').filter({ hasText: '设置' }).click()
+  const card = page.getByRole('region', { name: '瓦片资源管理' })
+  await card.getByRole('button', { name: '重试加载目录' }).click()
+  const coarseTile = '**/tiles_surface/10/0_0.png'
+  const release = deferred<void>()
+  await page.route(coarseTile, async (route) => {
+    await release.promise
+    await route.continue()
+  })
+  const preload = card.getByRole('button', { name: '预加载', exact: true })
+  const [request] = await Promise.all([page.waitForRequest(coarseTile), preload.click()])
+  try {
+    await page.evaluate(
+      async (path) => {
+        const entry = '/src/router/index.ts'
+        await (await import(entry)).router.push(path)
+      },
+      `/map?area=${encodeURIComponent(liyue)}`,
+    )
+    await waitForState(page, { areaId: liyue })
+    assert.equal(await card.getByRole('combobox').inputValue(), 'surface')
+    assert.equal(await card.getByRole('button', { name: '取消预加载' }).isVisible(), true)
+  } finally {
+    release.resolve()
+  }
+  assert.equal((await request.response())?.status(), 200)
+  await preload.waitFor()
+  assert.equal(await preload.isDisabled(), true)
   assert.deepEqual(errors, [])
 })

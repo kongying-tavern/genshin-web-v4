@@ -72,7 +72,7 @@ onMounted(() => {
         <ItemLocale />
       </template>
       <template #setting>
-        <ItemSetting />
+        <ItemSetting :current-tile-code="tileset.pathId" />
       </template>
     </SiderToolbar>
   </div>
