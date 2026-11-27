@@ -341,6 +341,15 @@ test('tile settings preload one file per tile code and index across areas and re
   const requests: string[] = []
   const failedTile = '13/1_0.png'
   const missingTile = '13/3_0.png'
+  const catalog = deferred<void>()
+  await page.route(
+    '**/config/system.json',
+    async (route) => {
+      await catalog.promise
+      await route.continue()
+    },
+    { times: 1 },
+  )
   await page.route('**/tiles_ruins/**', async (route) => {
     const tile = new URL(route.request().url()).pathname.split('/tiles_ruins/')[1]
     const fail = tile === failedTile && !requests.includes(tile)
@@ -369,6 +378,11 @@ test('tile settings preload one file per tile code and index across areas and re
 
   await page.setViewportSize({ width: 375, height: 700 })
   await openCard()
+  const height = () => card.evaluate((element) => element.getBoundingClientRect().height)
+  const loadingHeight = await height()
+  const placeholderBars = await card.locator('.level-bar.skeleton').count()
+  catalog.resolve()
+  assert.equal(placeholderBars, 4)
   assert.equal(await scope.inputValue(), 'surface')
   assert.deepEqual(
     (await scope.getByRole('option').allTextContents()).map((s) => s.trim()).sort(),
@@ -379,6 +393,7 @@ test('tile settings preload one file per tile code and index across areas and re
     .locator('[role="progressbar"][aria-valuenow]:not([aria-valuenow="0"])')
     .first()
     .waitFor()
+  assert.equal(await height(), loadingHeight)
   await scope.selectOption('ruins')
   await preload.click()
   const retry = card.getByRole('button', { name: '重试失败瓦片' })
@@ -406,6 +421,7 @@ test('tile settings preload one file per tile code and index across areas and re
     [6, 6],
   ])
   assert.equal(await preload.isDisabled(), true)
+  assert.equal(await height(), loadingHeight)
   assert.equal(requests.length, expected.length + 1)
   assert.equal(requests.at(-1), failedTile)
   assert.equal(await page.locator('[data-genshin-map]').getAttribute('data-map-area'), mondstadt)

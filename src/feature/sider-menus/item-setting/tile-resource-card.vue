@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { TILE_MAX_ZOOM, TILE_MIN_ZOOM } from '@/feature/genshin-map/core/tile-grid'
 import { useTileResources } from '@/feature/genshin-map/use-tile-resources'
 import { useTileCatalog } from '@/stores/config/tile-catalog'
+import TileLevelBar from './tile-level-bar.vue'
 
 const props = defineProps<{ currentTileCode: string }>()
 const { t, locale } = useI18n({ useScope: 'global' })
@@ -24,12 +26,30 @@ const { levels, scanning, unavailable, running, failed, writeFailed, preload, ca
 
 const total = computed(() => levels.value.reduce((sum, level) => sum + level.total, 0))
 const loaded = computed(() => levels.value.reduce((sum, level) => sum + level.loaded, 0))
+const bytes = computed(() => levels.value.reduce((sum, level) => sum + level.bytes, 0))
 const percent = computed(() => (total.value ? Math.floor((loaded.value / total.value) * 100) : 0))
+const pending = computed(() => loadingCatalog.value || scanning.value)
 const known = computed(
-  () => !unavailable.value && !scanning.value && !loadingCatalog.value && !catalogError.value,
+  () => !!selectedCode.value && !pending.value && !unavailable.value && !catalogError.value,
 )
+const emptyLevels = Array.from({ length: TILE_MAX_ZOOM - TILE_MIN_ZOOM + 1 }, (_, i) => ({
+  z: TILE_MIN_ZOOM + i,
+  loaded: 0,
+  total: 0,
+  bytes: 0,
+}))
+const rows = computed(() => (levels.value.length ? levels.value : emptyLevels))
 const complete = computed(() => total.value > 0 && loaded.value === total.value)
-const numbers = computed(() => new Intl.NumberFormat(locale.value))
+const numbers = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 }))
+const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
+function formatBytes(size: number) {
+  let unit = 0
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024
+    unit++
+  }
+  return `${numbers.value.format(size)} ${units[unit]}`
+}
 const actionLabel = computed(() => {
   if (catalogError.value) return t('sider.tiles.retryCatalog')
   if (running.value) return t('sider.tiles.cancel')
@@ -74,46 +94,59 @@ function onAction() {
       </button>
     </header>
 
-    <label v-if="scopes.size" class="tile-scope">
+    <label class="tile-scope">
       <span>{{ t('sider.tiles.code') }}</span>
-      <select v-model="selectedCode" :disabled="loadingCatalog || !!catalogError">
+      <span v-if="loadingCatalog" class="scope-skeleton skeleton" aria-hidden="true" />
+      <select v-else v-model="selectedCode" :disabled="!scopes.size || !!catalogError">
+        <option v-if="!scopes.size" value="">—</option>
         <option v-for="scope in scopes.values()" :key="scope.code" :value="scope.code">
           {{ scope.code }}
         </option>
       </select>
     </label>
 
-    <div v-if="levels.length" class="tile-pyramid">
-      <div class="pyramid-legend">
+    <div class="tile-chart" :aria-busy="pending">
+      <div class="chart-labels">
         <span>{{ t('sider.tiles.level') }}</span>
         <span>{{ t('sider.tiles.coverage') }}</span>
+        <span>{{ t('sider.tiles.storage') }}</span>
       </div>
-      <div v-for="(level, i) in levels" :key="level.z" class="pyramid-row">
-        <span class="zoom">Z{{ level.z }}</span>
-        <div
-          class="pyramid-tier"
-          role="progressbar"
-          :aria-label="t('sider.tiles.zoom', { z: level.z })"
-          :aria-valuemin="0"
-          :aria-valuemax="level.total"
-          :aria-valuenow="known ? level.loaded : undefined"
-          :style="{
-            'width': `${(100 * (i + 1)) / levels.length}%`,
-            '--inset': `${50 / (i + 1)}%`,
-            '--fill': `${known && level.total ? (100 * level.loaded) / level.total : 0}%`,
-          }"
-        />
-        <span class="pyramid-count">
-          {{ known ? numbers.format(level.loaded) : '—' }} / {{ numbers.format(level.total) }}
+      <div v-for="(level, i) in rows" :key="level.z" class="level-row">
+        <span class="level-zoom">Z{{ level.z }}</span>
+        <span class="level-count" :class="{ skeleton: pending }">
+          {{ known ? numbers.format(level.loaded) : '—' }} /
+          {{ levels.length ? numbers.format(level.total) : '—' }}
         </span>
+        <span class="level-bytes" :class="{ skeleton: pending }">{{
+          known ? formatBytes(level.bytes) : '—'
+        }}</span>
+        <TileLevelBar
+          class="level-bar"
+          :class="{ skeleton: pending }"
+          :index="i"
+          :level-count="rows.length"
+          :loaded="known ? level.loaded : undefined"
+          :total="level.total"
+          :label="t('sider.tiles.zoom', { z: level.z })"
+          :aria-hidden="!levels.length || undefined"
+        />
       </div>
     </div>
 
-    <footer v-if="known && total" class="tile-summary">
-      <span>{{
-        t('sider.tiles.cached', { loaded: numbers.format(loaded), total: numbers.format(total) })
+    <footer class="tile-summary" :aria-busy="pending">
+      <span>{{ t('sider.tiles.basemapStorage') }}</span>
+      <strong class="summary-bytes" :class="{ skeleton: pending }">{{
+        known ? formatBytes(bytes) : '—'
+      }}</strong>
+      <span class="summary-count" :class="{ skeleton: pending }">{{
+        t('sider.tiles.cached', {
+          loaded: known ? numbers.format(loaded) : '—',
+          total: levels.length ? numbers.format(total) : '—',
+        })
       }}</span>
-      <strong>{{ percent }}%</strong>
+      <span class="summary-percent" :class="{ skeleton: pending }">{{
+        known ? `${percent}%` : '—'
+      }}</span>
     </footer>
     <p role="status" class="tile-status">{{ status }}</p>
   </section>
@@ -122,6 +155,7 @@ function onAction() {
 <style scoped>
 .tile-card {
   display: grid;
+  container-type: inline-size;
   gap: 12px;
   margin: 12px 8px 0;
   padding: 14px;
@@ -132,20 +166,26 @@ function onAction() {
   font-size: 13px;
   white-space: normal;
 }
-.tile-header,
-.tile-summary,
-.pyramid-legend {
+.tile-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-.tile-header {
   flex-wrap: wrap;
 }
 .tile-header h2 {
   font-size: 15px;
   font-weight: 650;
+}
+@container (max-width: 15rem) {
+  .tile-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: 36px;
+  }
+  .tile-header h2 {
+    line-height: 18px;
+  }
 }
 .tile-action,
 .tile-scope select {
@@ -182,53 +222,105 @@ function onAction() {
 }
 .tile-scope select {
   width: 100%;
+  height: 30px;
   padding: 5px;
   background: var(--gl-0);
   text-overflow: ellipsis;
 }
-.tile-pyramid {
+.scope-skeleton {
+  height: 30px;
+}
+.tile-chart {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 3px 10px;
-  padding: 10px;
+  grid-template-columns: 1fr auto minmax(5.5em, auto);
+  gap: 8px;
+  padding: 10px 12px;
   border-radius: 6px;
   background: var(--gl-1);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.pyramid-legend {
-  grid-column: 1 / -1;
-  margin-bottom: 4px;
-  color: var(--gl-6);
-}
-.pyramid-row {
+.chart-labels,
+.level-row {
   display: grid;
   grid-template-columns: subgrid;
   grid-column: 1 / -1;
   align-items: center;
-}
-.pyramid-tier {
-  justify-self: center;
-  height: 18px;
-  clip-path: polygon(var(--inset) 0, calc(100% - var(--inset)) 0, 100% 100%, 0 100%);
-  background: linear-gradient(to right, var(--color-brand-6) var(--fill), var(--gl-3) var(--fill));
-}
-.pyramid-count {
   text-align: end;
 }
+.chart-labels {
+  color: var(--gl-6);
+}
+.chart-labels :first-child,
+.level-zoom {
+  text-align: start;
+}
+.level-row {
+  row-gap: 3px;
+  line-height: 16px;
+}
+.level-zoom {
+  font-weight: 600;
+}
+.level-bar {
+  grid-column: 1 / -1;
+}
 .tile-summary {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 2px 8px;
   color: var(--gl-7);
   font-variant-numeric: tabular-nums;
 }
-.tile-summary strong {
-  color: var(--color-brand-8);
+.summary-bytes,
+.summary-percent {
+  text-align: end;
 }
+.summary-bytes {
+  color: var(--color-brand-8);
+  font-size: 15px;
+}
+.summary-count,
+.summary-percent,
 .tile-status {
-  color: var(--gl-7);
+  color: var(--gl-6);
   font-size: 12px;
 }
-.tile-status:empty {
-  display: none;
+.tile-status {
+  min-height: 2lh;
+}
+.skeleton {
+  border-radius: 4px;
+  background: var(--gl-2);
+  color: transparent;
+  user-select: none;
+}
+.level-bar.skeleton {
+  mask-image: none;
+}
+.level-count.skeleton,
+.level-bytes.skeleton,
+.summary-bytes.skeleton {
+  width: 4em;
+  justify-self: end;
+}
+.summary-percent.skeleton {
+  width: 3em;
+  justify-self: end;
+}
+.summary-count.skeleton {
+  width: min(100%, 9em);
+  justify-self: start;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton {
+    animation: tile-pulse 1.4s ease-in-out infinite alternate;
+  }
+  @keyframes tile-pulse {
+    to {
+      opacity: 0.45;
+    }
+  }
 }
 </style>

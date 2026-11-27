@@ -20,6 +20,8 @@
   "sider.tiles.level": "层级",
   "sider.tiles.zoom": "缩放层级 {z}",
   "sider.tiles.coverage": "已缓存 / 总数",
+  "sider.tiles.storage": "占用空间",
+  "sider.tiles.basemapStorage": "底图总占用",
   "sider.tiles.cached": "已缓存 {loaded} / {total} 张",
   "sider.tiles.preload": "预加载",
   "sider.tiles.cancel": "取消预加载",
