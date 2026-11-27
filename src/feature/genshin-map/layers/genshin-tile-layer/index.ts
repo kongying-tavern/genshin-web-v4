@@ -1,4 +1,12 @@
-import { CompositeLayer, TileLayer, BitmapLayer, LineLayer, PolygonLayer, TextLayer } from 'deck.gl'
+import {
+  CompositeLayer,
+  TileLayer,
+  _Tileset2D,
+  BitmapLayer,
+  LineLayer,
+  PolygonLayer,
+  TextLayer,
+} from 'deck.gl'
 import type { Layer, UpdateParameters } from 'deck.gl'
 import type { ResolvedTileset, TileLoader } from '../../types'
 
@@ -30,6 +38,39 @@ export interface GenshinTileLayerProps {
 interface TileData {
   byteLength: number
   image: ImageBitmap
+}
+
+// deck.gl 为缓存中的每个 tile 保留同一个 index 对象，淘汰时可一同回收。
+const interruptedTiles = new WeakSet<Parameters<_Tileset2D['getTileId']>[0]>()
+
+class GenshinTileset extends _Tileset2D {
+  override update(...args: Parameters<_Tileset2D['update']>) {
+    const previous = this.selectedTiles
+    const frame = super.update(...args)
+    const selected = this.selectedTiles
+    if (!selected || selected === previous) return frame
+
+    // 即使未达到并发上限，也应在离开视口时取消请求，让立即回拖使用新的 signal。
+    for (const tile of previous ?? []) {
+      if (!tile.isSelected && !tile.isVisible && tile.isLoading) tile.abort()
+    }
+
+    // deck.gl 会把未由自身 signal 触发的中断也记为已完成。重新进入视口时再请求一次。
+    let retry = false
+    for (const tile of selected) {
+      if (
+        tile.isLoaded &&
+        !tile.content &&
+        interruptedTiles.has(tile.index) &&
+        !previous?.includes(tile)
+      ) {
+        interruptedTiles.delete(tile.index)
+        tile.setNeedsReload()
+        retry = true
+      }
+    }
+    return retry ? super.update(...args) : frame
+  }
 }
 
 interface TileExtent {
@@ -133,12 +174,11 @@ const createTileLayer = (
     tileSize: TILE_PIXEL_SIZE,
     extent: [xmin, ymin, xmax, ymax],
     refinementStrategy: 'best-available',
+    TilesetClass: GenshinTileset,
     maxCacheByteSize: 512 * 2 ** 20,
     maxRequests: 64,
     getTileData: async ({ index, signal }) => {
-      if (signal?.aborted) {
-        return null
-      }
+      signal?.throwIfAborted()
       try {
         const bmp = await loadTile(
           {
@@ -160,9 +200,9 @@ const createTileLayer = (
           image: bmp,
         }
       } catch (err) {
-        // 重新抛出 abort 错误，让 deck.gl 通过 _isCancelled 机制正确处理
-        if (signal?.aborted) {
-          throw err
+        signal?.throwIfAborted()
+        if (err instanceof TypeError || (err instanceof Error && err.name === 'AbortError')) {
+          interruptedTiles.add(index)
         }
         return null
       }
