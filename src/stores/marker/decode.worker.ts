@@ -18,10 +18,10 @@ handleRequest<MarkerDecodeInput, MarkerDecodeOutput>(({ data, send }) => {
     const [sx, sy] = markerInfo.position.split(',')
     const itemList = markerInfo.itemList
     thinList[i] = {
-      id: markerInfo.id.toNumber(),
+      id: markerInfo.id.toString(),
       name: markerInfo.markerTitle,
       pos: [Number(sx), Number(sy)],
-      icon: `${itemList?.[0].iconId.toNumber() ?? -1}`,
+      icon: itemList?.[0]?.iconId?.toString() ?? '-1',
       isOverlay: markerInfo.extra?.underground?.isUnderground ?? false,
       itemIds: itemList
         ? itemList.map((item) => toNum(item.itemId)).filter((id): id is number => id !== undefined)

@@ -1,26 +1,14 @@
 import { useRequest } from 'alova/client'
 import { defineStore } from 'pinia'
 import Api from '@/api'
+import type { MarkerThin } from '@/feature/genshin-map/types'
 import { useAsyncStore } from '@/stores/async'
 // oxlint-disable-next-line import/default
 import markerStateWorkerUrl from '@/stores/marker/decode.worker?worker&url'
 import type { MarkerDecodeOutput, MarkerDecodeInput } from '@/stores/marker/decode.worker'
 import { invokeWorker } from '@/utils/worker'
 
-export interface MarkerThin {
-  /** 点位 id */
-  id: string
-  /** 点位名称 */
-  name: string
-  /** 用于地图点位渲染的主图标 id */
-  icon: string
-  /** 点位地图坐标 */
-  pos: readonly [x: number, y: number]
-  /** 点位是否处于附加层级 */
-  isOverlay: boolean
-  /** 该点位关联的物品 id 列表（从 itemList 提取，用于物品筛选） */
-  itemIds: readonly number[]
-}
+export type { MarkerThin } from '@/feature/genshin-map/types'
 
 let worker: Worker | null = null
 
@@ -34,7 +22,7 @@ const ensureWorker = () => {
   return worker
 }
 
-export const useMarkerStore = defineStore('item', () => {
+export const useMarkerStore = defineStore('marker', () => {
   const asyncStore = useAsyncStore()
 
   const {
