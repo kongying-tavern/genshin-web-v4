@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { LayerContext, TileLayer, UpdateParameters } from 'deck.gl'
+import { createServer } from 'vite'
+import { createMapScene, type MapScene } from '../../src/feature/genshin-map/core/scene'
+import { GenshinTileLayer } from '../../src/feature/genshin-map/layers/genshin-tile-layer'
+import type { MarkerThin, ResolvedTileset } from '../../src/feature/genshin-map/types'
+
+const tileset: ResolvedTileset = {
+  id: 'a',
+  pathId: 'test',
+  center: [0, 0],
+  extension: 'webp',
+  size: [1024, 512],
+  tilesOffset: [-256, 0],
+}
+
+function marker(id: string, y: number): MarkerThin {
+  return { id, name: id, icon: 'test', pos: [0, y], isOverlay: false, itemIds: [] }
+}
+
+const buildScene = () =>
+  createMapScene<{ data?: MarkerThin[] }>({
+    tiles: () => ({}),
+    markers: (data) => ({ data }),
+  })
+
+test('sorts once per marker input, preserves ties and reuses unchanged layers', () => {
+  const markers = [marker('above', 2), marker('first', 1), marker('second', 1)]
+  const scene: MapScene = { tileset, markers, atlas: null, debug: { showTile: true } }
+  const build = buildScene()
+  const first = build(scene)
+  assert.deepEqual(first[1].data, [markers[1], markers[2], markers[0]])
+  assert.equal(markers[0].id, 'above')
+  assert.equal(build({ ...scene, debug: { showTile: true } }), first)
+
+  const atlas = { url: 'blob:test', mapping: {}, maxStateBits: 2 }
+  const loaded = build({ ...scene, atlas })
+  assert.equal(loaded[0], first[0])
+  assert.notEqual(loaded[1], first[1])
+  assert.equal(loaded[1].data, first[1].data)
+  assert.equal(build({ ...scene, atlas: { ...atlas } }), loaded)
+
+  const filtered = build({ ...scene, atlas, markers: [markers[0]] })
+  assert.equal(filtered[0], first[0])
+  assert.deepEqual(filtered[1].data, [markers[0]])
+})
+
+test('debug flags and tile sources only invalidate point positions when the origin changes', () => {
+  const scene: MapScene = { tileset, markers: [], atlas: null }
+  const build = buildScene()
+  const first = build(scene)
+  const debug = build({ ...scene, debug: { showLayout: true } })
+  assert.notEqual(debug[0], first[0])
+  assert.equal(debug[1], first[1])
+  const sameOrigin = build({ ...scene, tileset: { ...tileset, pathId: 'other', center: [0, 0] } })
+  assert.notEqual(sameOrigin[0], debug[0])
+  assert.equal(sameOrigin[1], first[1])
+  const otherOrigin = build({ ...scene, tileset: { ...tileset, center: [10, 20] } })
+  assert.notEqual(otherOrigin[1], sameOrigin[1])
+  assert.equal(otherOrigin[1].data, sameOrigin[1].data)
+})
+
+test('pan reuses debug geometry, crossing a tile zoom boundary rebuilds it', () => {
+  const layer = new GenshinTileLayer({
+    id: 'tiles',
+    data: tileset,
+    debug: { showLayout: true, showTileIndex: true },
+    loadTile: async () => {
+      throw new Error('unexpected tile request')
+    },
+  })
+  layer.context = { viewport: { zoom: -1.7 } } as LayerContext
+  layer.state = {}
+  const layers = layer.renderLayers()
+  assert.deepEqual(
+    layers.map((item) => item.id),
+    ['tiles-layout', 'tiles-labels'],
+  )
+  const needsUpdate = (zoom: number) =>
+    layer.shouldUpdateState({
+      context: { viewport: { zoom } },
+      changeFlags: { viewportChanged: true },
+    } as UpdateParameters<typeof layer>)
+  assert.equal(needsUpdate(-1.5), false)
+  assert.equal(needsUpdate(-0.9), true)
+})
+
+test('placeholder and atlas share marker picks, including hover leave', async (t) => {
+  // Vite resolves the actual shader's ?raw import without opening an HTTP server.
+  const vite = await createServer({
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, ws: false },
+    optimizeDeps: { noDiscovery: true },
+    logLevel: 'silent',
+  })
+  t.after(() => vite.close())
+  const { createGenshinScene } = await vite.ssrLoadModule(
+    '/src/feature/genshin-map/layers/index.ts',
+  )
+  const receive = t.mock.fn(() => true)
+  const build = createGenshinScene({ loadTile: () => {}, onMarkerEvent: receive })
+  const point = marker('test', 3)
+  const scene = { tileset: { ...tileset, center: [5, -1] }, markers: [point], atlas: null }
+  const [, markers] = build(scene)
+  const placeholder = markers.renderLayers().find(Boolean)
+  assert.equal(placeholder.props.pickable, true)
+  assert.deepEqual(placeholder.props.getPosition(point), [5, 2])
+  const atlas = { url: 'blob:test', mapping: {}, maxStateBits: 2 }
+  const [, loaded] = build({ ...scene, atlas })
+  const icons = loaded.renderLayers().find(Boolean)
+  assert.notEqual(icons.id, placeholder.id)
+  assert.equal(loaded.props.iconAtlas, atlas.url)
+  assert.equal(icons.props.maxStateBits, atlas.maxStateBits)
+  assert.deepEqual(icons.props.getPosition(point), [5, 2])
+  assert.equal(icons.props.getBottomMask, 1)
+  assert.equal(icons.props.getTopMask({ ...point, isOverlay: true }), 2)
+
+  const picked = { object: point, x: 15, y: 25, coordinate: [5, 2] }
+  const leave = { picked: false, x: 3, y: 4 }
+  const event = {}
+  assert.equal(markers.props.onClick(picked, event), true)
+  loaded.props.onHover(leave, event)
+  loaded.props.onDragStart(picked, event)
+  loaded.props.onDrag(picked, event)
+  loaded.props.onDragEnd(picked, event)
+  assert.deepEqual(
+    receive.mock.calls.map((call) => call.arguments),
+    [
+      ['click', picked, event],
+      ['hover', leave, event],
+      ['dragStart', picked, event],
+      ['drag', picked, event],
+      ['dragEnd', picked, event],
+    ],
+  )
+})
+
+test('tile loading preserves addressing, cancellation and the byte cache budget', async () => {
+  const controller = new AbortController()
+  const index = { x: 3, y: 4, z: -2 }
+  let closes = 0
+  let cancelDuringLoad = false
+  const image = { width: 32, height: 32, close: () => closes++ } as ImageBitmap
+  const layer = new GenshinTileLayer({
+    id: 'tiles',
+    data: tileset,
+    loadTile: async (query, signal) => {
+      assert.deepEqual(query, { ...index, pathId: 'test', extension: 'webp', zMapping: 13 })
+      assert.equal(signal, controller.signal)
+      if (cancelDuringLoad) controller.abort()
+      return image
+    },
+  })
+  const native = layer.renderLayers()[0] as TileLayer<{ image: ImageBitmap; byteLength: number }>
+  const request = { index, signal: controller.signal } as Parameters<TileLayer['getTileData']>[0]
+  const loaded = await native.getTileData(request)
+  assert.equal(native.props.maxCacheByteSize, 512 * 2 ** 20)
+  assert.equal(loaded?.byteLength, 4096)
+  assert.equal(loaded?.image, image)
+  native.props.onTileUnload({ content: loaded } as Parameters<typeof native.props.onTileUnload>[0])
+  assert.equal(closes, 1)
+  cancelDuringLoad = true
+  await assert.rejects(async () => native.getTileData(request), { name: 'AbortError' })
+  assert.equal(closes, 2)
+})
