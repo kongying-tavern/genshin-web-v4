@@ -1,4 +1,4 @@
-import { ref, shallowReactive, shallowRef, watch } from 'vue'
+import { computed, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { listTileCache } from '@/api/services/assets/opfs-cache'
 import {
   getMissingTiles,
@@ -12,15 +12,11 @@ import {
   tileDirectory,
   TileStorageError,
 } from '@/api/services/assets/tile-resource'
-import {
-  getScopeTileLevels,
-  isScopeTileFile,
-  iterateScopeTileQueries,
-  TILE_ZOOM_MAPPING,
-} from './core/tile-grid'
-import type { ScopeTileLevel, TileScope } from './core/tile-grid'
+import { isScopeTileFile, iterateScopeTileQueries, TILE_ZOOM_MAPPING } from './core/tile-grid'
+import type { ScopeTileLevel, TileResourceScope } from './core/tile-grid'
 
 interface ResourceLevel extends ScopeTileLevel {
+  scanState: 'scanning' | 'ready' | 'unavailable'
   loaded: number
   bytes: number
 }
@@ -36,10 +32,12 @@ interface CacheDirectory {
 function setMissing(directory: CacheDirectory, filename: string, missing: boolean) {
   if (missing && !directory.files.has(filename)) directory.missing.add(filename)
   else directory.missing.delete(filename)
-  directory.level.total = directory.declaredTotal - directory.missing.size
+  if (directory.level.scanState === 'ready') {
+    directory.level.total = directory.declaredTotal - directory.missing.size
+  }
 }
 
-function* tilesToPreload(scope: TileScope, directories: CacheDirectory[]) {
+function* tilesToPreload(scope: TileResourceScope, directories: CacheDirectory[]) {
   for (const { level, files, path } of directories) {
     for (const query of iterateScopeTileQueries(scope, level)) {
       const filename = `${query.x}_${query.y}.${query.extension}`
@@ -48,10 +46,12 @@ function* tilesToPreload(scope: TileScope, directories: CacheDirectory[]) {
   }
 }
 
-export function useTileResources(selected: () => TileScope | undefined) {
+export function useTileResources(selected: () => TileResourceScope | undefined) {
   const levels = shallowRef<ResourceLevel[]>([])
-  const scanning = ref(false)
-  const unavailable = ref(false)
+  const scanning = computed(() => levels.value.some((level) => level.scanState === 'scanning'))
+  const unavailable = computed(() =>
+    levels.value.some((level) => level.scanState === 'unavailable'),
+  )
   const running = ref(false)
   const failed = ref(0)
   const writeFailed = ref(false)
@@ -67,16 +67,19 @@ export function useTileResources(selected: () => TileScope | undefined) {
   watch(
     selected,
     async (scope, _, onCleanup) => {
-      unavailable.value = false
       failed.value = 0
       writeFailed.value = false
-      scanning.value = Boolean(scope)
       levels.value = []
       directories = []
       if (!scope) return
 
-      const current = getScopeTileLevels(scope).map((level) => ({
-        level: shallowReactive({ ...level, loaded: 0, bytes: 0 }),
+      const current = scope.levels.map((level) => ({
+        level: shallowReactive<ResourceLevel>({
+          ...level,
+          scanState: 'scanning',
+          loaded: 0,
+          bytes: 0,
+        }),
         declaredTotal: level.total,
         path: tileDirectory(scope.code, level.z + TILE_ZOOM_MAPPING),
         files: new Map<string, number>(),
@@ -98,7 +101,7 @@ export function useTileResources(selected: () => TileScope | undefined) {
       const stop = onTileCacheChange((path, filename, bytes) => {
         const directory = directoryFor(path, filename)
         if (!directory) return
-        if (scanning.value) directory.observedDuringScan.add(filename)
+        if (directory.level.scanState === 'scanning') directory.observedDuringScan.add(filename)
         const previousBytes = directory.files.get(filename) ?? 0
         if (bytes === null) directory.files.delete(filename)
         else directory.files.set(filename, bytes)
@@ -113,16 +116,16 @@ export function useTileResources(selected: () => TileScope | undefined) {
         cancel()
       })
 
-      try {
-        await Promise.all(
-          current.map(async (directory) => {
+      await Promise.all(
+        current.map(async (directory) => {
+          try {
             const [sizes, missing] = await Promise.all([
               listTileCache(directory.path, scan.signal),
               getMissingTiles(directory.path),
             ])
             if (scan.signal.aborted) return
             if (!sizes) {
-              unavailable.value = true
+              directory.level.scanState = 'unavailable'
               return
             }
             let scannedBytes = 0
@@ -145,14 +148,14 @@ export function useTileResources(selected: () => TileScope | undefined) {
             directory.level.total = directory.declaredTotal - directory.missing.size
             directory.level.loaded = directory.files.size
             directory.level.bytes += scannedBytes
-          }),
-        )
-      } catch {
-        if (!scan.signal.aborted) unavailable.value = true
-      } finally {
-        for (const directory of current) directory.observedDuringScan.clear()
-        if (!scan.signal.aborted) scanning.value = false
-      }
+            directory.level.scanState = 'ready'
+          } catch {
+            if (!scan.signal.aborted) directory.level.scanState = 'unavailable'
+          } finally {
+            directory.observedDuringScan.clear()
+          }
+        }),
+      )
     },
     { immediate: true, flush: 'sync' },
   )

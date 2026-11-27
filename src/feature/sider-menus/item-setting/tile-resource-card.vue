@@ -34,6 +34,7 @@ const known = computed(
 )
 const emptyLevels = Array.from({ length: TILE_MAX_ZOOM - TILE_MIN_ZOOM + 1 }, (_, i) => ({
   z: TILE_MIN_ZOOM + i,
+  scanState: undefined,
   loaded: 0,
   total: 0,
   bytes: 0,
@@ -42,6 +43,11 @@ const rows = computed(() => (levels.value.length ? levels.value : emptyLevels))
 const complete = computed(() => total.value > 0 && loaded.value === total.value)
 const numbers = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 }))
 const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
+function formatTotal(count: number, confirmed: boolean) {
+  if (!levels.value.length) return '—'
+  const formatted = numbers.value.format(count)
+  return confirmed ? formatted : t('sider.tiles.estimated', { count: formatted })
+}
 function formatBytes(size: number) {
   let unit = 0
   while (size >= 1024 && unit < units.length - 1) {
@@ -105,27 +111,34 @@ function onAction() {
       </select>
     </label>
 
-    <div class="tile-chart" :aria-busy="pending">
+    <div class="tile-chart" :aria-busy="loadingCatalog">
       <div class="chart-labels">
         <span>{{ t('sider.tiles.level') }}</span>
         <span>{{ t('sider.tiles.coverage') }}</span>
         <span>{{ t('sider.tiles.storage') }}</span>
       </div>
-      <div v-for="(level, i) in rows" :key="level.z" class="level-row">
+      <div
+        v-for="(level, i) in rows"
+        :key="level.z"
+        class="level-row"
+        :aria-busy="level.scanState === 'scanning'"
+      >
         <span class="level-zoom">Z{{ level.z }}</span>
-        <span class="level-count" :class="{ skeleton: pending }">
-          {{ known ? numbers.format(level.loaded) : '—' }} /
-          {{ levels.length ? numbers.format(level.total) : '—' }}
+        <span class="level-count" :class="{ skeleton: loadingCatalog }">
+          {{ level.scanState === 'ready' ? numbers.format(level.loaded) : '—' }} /
+          {{ formatTotal(level.total, level.scanState === 'ready') }}
         </span>
-        <span class="level-bytes" :class="{ skeleton: pending }">{{
-          known ? formatBytes(level.bytes) : '—'
-        }}</span>
+        <span
+          class="level-bytes"
+          :class="{ skeleton: loadingCatalog || level.scanState === 'scanning' }"
+          >{{ level.scanState === 'ready' ? formatBytes(level.bytes) : '—' }}</span
+        >
         <TileLevelBar
           class="level-bar"
-          :class="{ skeleton: pending }"
+          :class="{ skeleton: loadingCatalog || level.scanState === 'scanning' }"
           :index="i"
           :level-count="rows.length"
-          :loaded="known ? level.loaded : undefined"
+          :loaded="level.scanState === 'ready' ? level.loaded : undefined"
           :total="level.total"
           :label="t('sider.tiles.zoom', { z: level.z })"
           :aria-hidden="!levels.length || undefined"
@@ -138,10 +151,10 @@ function onAction() {
       <strong class="summary-bytes" :class="{ skeleton: pending }">{{
         known ? formatBytes(bytes) : '—'
       }}</strong>
-      <span class="summary-count" :class="{ skeleton: pending }">{{
+      <span class="summary-count" :class="{ skeleton: loadingCatalog }">{{
         t('sider.tiles.cached', {
           loaded: known ? numbers.format(loaded) : '—',
-          total: levels.length ? numbers.format(total) : '—',
+          total: formatTotal(total, known),
         })
       }}</span>
       <span class="summary-percent" :class="{ skeleton: pending }">{{

@@ -76,6 +76,11 @@ export interface ScopeTileLevel {
   ranges: Map<string, TileLevel[]>
 }
 
+export interface TileResourceScope {
+  code: string
+  levels: ScopeTileLevel[]
+}
+
 /** 按矩形的左右边界切片，然后在每个切片内合并覆盖的纵向区间。 */
 function unionTileRanges(ranges: TileLevel[]): TileLevel[] {
   const nonempty = ranges.filter((range) => range.total > 0).sort((a, b) => a.minY - b.minY)
@@ -140,7 +145,7 @@ export const isScopeTileFile = (level: ScopeTileLevel, filename: string) => {
   )
 }
 
-export function* iterateScopeTileQueries(scope: TileScope, level: ScopeTileLevel) {
+export function* iterateScopeTileQueries(scope: Pick<TileScope, 'code'>, level: ScopeTileLevel) {
   for (const [extension, ranges] of level.ranges) {
     const source = { pathId: scope.code, extension }
     for (const range of ranges) {

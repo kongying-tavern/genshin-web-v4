@@ -20,6 +20,7 @@
   "sider.tiles.level": "Zoom",
   "sider.tiles.zoom": "Zoom level {z}",
   "sider.tiles.coverage": "Cached / total",
+  "sider.tiles.estimated": "est. {count}",
   "sider.tiles.storage": "Storage",
   "sider.tiles.basemapStorage": "Basemap storage",
   "sider.tiles.cached": "{loaded} / {total} tiles cached",
