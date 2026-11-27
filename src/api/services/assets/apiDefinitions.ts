@@ -1,11 +1,9 @@
-import { readTileCache, writeTileCache } from './opfs-cache'
 import { openDir } from './opfs-directory'
+export { getTile } from './tile-resource'
 
 /**
  * 考虑到此系列接口会被高频调用，基于极致性能考虑，当前模块不接入到 alova 控制流中。
  */
-const BASE_URL = import.meta.env.VITE_SERVICE_RESOURCE_URL
-
 const getUrlMeta = (url: string) => {
   const parts = url.replace(/^[a-z]+:\/\//i, '').split('/')
   if (!parts) {
@@ -61,55 +59,6 @@ const writeCacheSync = async (dir: FileSystemDirectoryHandle, filename: string, 
       accessHandle.close()
     }
   })
-}
-
-const decodeTile = async (blob: Blob, signal?: AbortSignal) => {
-  signal?.throwIfAborted()
-  const image = await createImageBitmap(blob)
-  // createImageBitmap 不接受 signal，解码期间取消时需释放已生成的位图。
-  if (signal?.aborted) {
-    image.close()
-    signal.throwIfAborted()
-  }
-  return image
-}
-
-/** 获取 tile 图片资源 */
-export const getTile = async (
-  query: {
-    pathId: string
-    x: number
-    y: number
-    z: number
-    zMapping?: number
-    extension?: string
-  },
-  signal?: AbortSignal,
-) => {
-  signal?.throwIfAborted()
-
-  const { pathId, x, y, z, zMapping = 0, extension = 'png' } = query
-  const path = `${BASE_URL}/tiles_${pathId}/${z + zMapping}`
-  const filename = `${x}_${y}.${extension}`
-  const url = `${path}/${filename}`
-
-  const cache = await readTileCache(path, filename, signal)
-  if (cache) {
-    try {
-      return await decodeTile(cache, signal)
-    } catch {
-      signal?.throwIfAborted()
-      // 缓存损坏时重新下载，成功解码后用有效图片覆盖。
-    }
-  }
-
-  const res = await fetch(url, { mode: 'cors', signal })
-  if (!res.ok) throw new Error(res.statusText || '请求失败')
-
-  const blob = await res.blob()
-  const image = await decodeTile(blob, signal)
-  void writeTileCache(path, filename, blob)
-  return image
 }
 
 /** 缓存优先的资源请求 */

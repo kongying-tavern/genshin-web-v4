@@ -1,7 +1,7 @@
 const directories = new Map<string, Promise<FileSystemDirectoryHandle>>()
 const MAX_DIRECTORIES = 32
 
-const resolveDirectory = async (path: string) => {
+export const resolveDirectory = async (path: string, create = false) => {
   let dir = await navigator.storage.getDirectory()
   // 保留既有缓存目录结构（资源域名和完整路径）。
   const segments = path
@@ -9,7 +9,7 @@ const resolveDirectory = async (path: string) => {
     .split('/')
     .filter(Boolean)
   for (const name of segments) {
-    dir = await dir.getDirectoryHandle(name, { create: true })
+    dir = await dir.getDirectoryHandle(name, { create })
   }
   return dir
 }
@@ -21,7 +21,7 @@ export const openDir = (path: string) => {
   if (directory) {
     directories.delete(path)
   } else {
-    directory = resolveDirectory(path).catch((error: unknown) => {
+    directory = resolveDirectory(path, true).catch((error: unknown) => {
       if (directories.get(path) === directory) directories.delete(path)
       throw error
     })

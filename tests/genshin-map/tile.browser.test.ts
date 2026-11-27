@@ -6,6 +6,7 @@ import { openMapBrowser } from './browser'
 import { deferred } from './deferred'
 
 type Assets = typeof import('../../src/api/services/assets/apiDefinitions')
+type TileResources = typeof import('../../src/api/services/assets/tile-resource')
 
 const source = '/src/api/services/assets/apiDefinitions.ts'
 const query = { pathId: 'surface', x: 1, y: 2, z: -1, zMapping: 13 }
@@ -146,7 +147,7 @@ test(
         throw error
       }
     })
-    assert.ok(remaining === 'corrupt cached tile' || remaining === null || remaining === '')
+    assert.equal(remaining, null)
     body = png
     assert.equal(await load(page), first.width)
     assert.equal(requests, 4)
@@ -164,3 +165,50 @@ test(
     assert.equal(requests, 5)
   },
 )
+
+test('map and preload requests share a download and release their consumers independently', async (t) => {
+  let requests = 0
+  const requested = deferred<void>()
+  const response = deferred<void>()
+  const { page, origin } = await openMapBrowser(t, (req, res) => {
+    if (req.url === tilePath) {
+      requests++
+      requested.resolve()
+      void response.promise.then(() => res.writeHead(200, { 'Content-Type': 'image/png' }).end(png))
+    } else {
+      res.writeHead(200, { 'Content-Type': 'text/html' }).end('<link rel="icon" href="data:,">')
+    }
+  })
+  await page.goto(origin + '/__map-test/tiles-test')
+  const handle = await page.evaluateHandle(async (query) => {
+    const source = '/src/api/services/assets/tile-resource.ts'
+    const { getTile, preloadTile } = (await import(source)) as TileResources
+    const controller = new AbortController()
+    const preload = preloadTile(query, controller.signal).then(
+      () => 'loaded',
+      (err: Error) => err.name,
+    )
+    const images = Promise.all([getTile(query), getTile(query)])
+    return { controller, preload, images }
+  }, query)
+  await requested.promise
+  assert.equal(
+    await handle.evaluate(({ controller, preload }) => {
+      controller.abort()
+      return preload
+    }),
+    'AbortError',
+  )
+  response.resolve()
+  const width = await handle.evaluate(async ({ images }) => {
+    const [first, second] = await images
+    first.close()
+    const width = second.width
+    second.close()
+    return width
+  })
+  await handle.dispose()
+  assert.ok(width > 0)
+  assert.equal(await load(page), width)
+  assert.equal(requests, 1)
+})

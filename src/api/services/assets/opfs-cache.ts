@@ -1,7 +1,8 @@
 import type { TileCacheReply, TileCacheRequest } from './tile-cache.worker-protocol'
 
 const IDLE_TIMEOUT_MS = 30_000
-const pending = new Map<number, (data: ArrayBuffer | null) => void>()
+type CacheResult = NonNullable<TileCacheReply['data']> | null
+const pending = new Map<number, (data: CacheResult) => void>()
 let nextId = 0
 let worker: Worker | undefined
 let closing: Promise<void> | undefined
@@ -41,8 +42,8 @@ function getWorker() {
 
 function send(target: Worker, request: TileCacheRequest, signal?: AbortSignal) {
   clearTimeout(idleTimer)
-  return new Promise<ArrayBuffer | null>((resolve) => {
-    const finish = (data: ArrayBuffer | null) => {
+  return new Promise<CacheResult>((resolve) => {
+    const finish = (data: CacheResult) => {
       pending.delete(request.id)
       signal?.removeEventListener('abort', abort)
       resolve(data)
@@ -85,11 +86,22 @@ async function requestCache(request: TileCacheRequest, signal?: AbortSignal) {
 export async function readTileCache(path: string, filename: string, signal?: AbortSignal) {
   const data = await requestCache({ id: ++nextId, type: 'read', path, filename }, signal)
   signal?.throwIfAborted()
-  return data ? new Blob([data]) : null
+  return data instanceof ArrayBuffer ? new Blob([data]) : null
 }
 
 export async function writeTileCache(path: string, filename: string, data: Blob) {
-  await requestCache({ id: ++nextId, type: 'write', path, filename, data })
+  return (await requestCache({ id: ++nextId, type: 'write', path, filename, data })) === true
+}
+
+export async function invalidateTileCache(path: string, filename: string, data: Blob) {
+  await requestCache({ id: ++nextId, type: 'invalidate', path, filename, data })
+}
+
+/** null 表示无法读取存储；不存在的目录是空清单。 */
+export async function listTileCache(path: string, signal: AbortSignal) {
+  const names = await requestCache({ id: ++nextId, type: 'list', path }, signal)
+  signal.throwIfAborted()
+  return Array.isArray(names) ? names : null
 }
 
 if (import.meta.hot) import.meta.hot.dispose(closeTileCache)
