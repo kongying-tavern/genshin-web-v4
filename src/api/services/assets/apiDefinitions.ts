@@ -1,10 +1,10 @@
+import { readTileCache, writeTileCache } from './opfs-cache'
+import { openDir } from './opfs-directory'
+
 /**
  * 考虑到此系列接口会被高频调用，基于极致性能考虑，当前模块不接入到 alova 控制流中。
  */
 const BASE_URL = import.meta.env.VITE_SERVICE_RESOURCE_URL
-
-const root = navigator.storage.getDirectory()
-const cachedDirHandles = new Map<string, Promise<FileSystemDirectoryHandle>>()
 
 const getUrlMeta = (url: string) => {
   const parts = url.replace(/^[a-z]+:\/\//i, '').split('/')
@@ -16,28 +16,6 @@ const getUrlMeta = (url: string) => {
     path: parts.slice(0, -1).join('/'), // 除了最后一个都是文件夹
     filename: parts[parts.length - 1], // 最后一个是文件名
   }
-}
-
-const openDir = (
-  /** @example 'tileset/tile_twt64/10' */
-  path: string,
-) => {
-  const cached = cachedDirHandles.get(path)
-  if (cached) return cached
-  const segments = path
-    .replace(/^[a-z]+:\/\//i, '')
-    .split('/')
-    .filter(Boolean)
-  if (segments.length === 0) return root
-  const dirPromise = (async () => {
-    let currentHandle = await root
-    for (const segment of segments) {
-      currentHandle = await currentHandle.getDirectoryHandle(segment, { create: true })
-    }
-    return currentHandle
-  })()
-  cachedDirHandles.set(path, dirPromise)
-  return dirPromise
 }
 
 const getLockName = (dir: FileSystemDirectoryHandle, filename: string) =>
@@ -85,6 +63,17 @@ const writeCacheSync = async (dir: FileSystemDirectoryHandle, filename: string, 
   })
 }
 
+const decodeTile = async (blob: Blob, signal?: AbortSignal) => {
+  signal?.throwIfAborted()
+  const image = await createImageBitmap(blob)
+  // createImageBitmap 不接受 signal，解码期间取消时需释放已生成的位图。
+  if (signal?.aborted) {
+    image.close()
+    signal.throwIfAborted()
+  }
+  return image
+}
+
 /** 获取 tile 图片资源 */
 export const getTile = async (
   query: {
@@ -104,34 +93,23 @@ export const getTile = async (
   const filename = `${x}_${y}.${extension}`
   const url = `${path}/${filename}`
 
-  const dir = await openDir(path)
-  const cache = await dir.getFileHandle(filename).catch(() => null)
+  const cache = await readTileCache(path, filename, signal)
   if (cache) {
     try {
-      const file = await cache.getFile()
-      return await createImageBitmap(file)
+      return await decodeTile(cache, signal)
     } catch {
-      // 缓存文件可能因写入竞态而损坏，删除后回退到网络请求
-      await dir.removeEntry(filename).catch(() => {})
+      signal?.throwIfAborted()
+      // 缓存损坏时重新下载，成功解码后用有效图片覆盖。
     }
   }
 
-  // 缓存 miss 的情况
-  const res = await fetch(url, {
-    mode: 'cors',
-    method: 'GET',
-    signal,
-  })
-  // 请求失败直接不走缓存
+  const res = await fetch(url, { mode: 'cors', signal })
   if (!res.ok) throw new Error(res.statusText || '请求失败')
 
   const blob = await res.blob()
-
-  // 不需要等待缓存写入
-  writeCache(dir, filename, blob)
-
-  signal?.throwIfAborted()
-  return createImageBitmap(blob)
+  const image = await decodeTile(blob, signal)
+  void writeTileCache(path, filename, blob)
+  return image
 }
 
 /** 缓存优先的资源请求 */
