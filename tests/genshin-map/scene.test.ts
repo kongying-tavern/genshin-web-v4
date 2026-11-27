@@ -4,6 +4,14 @@ import { OrthographicViewport } from '@deck.gl/core'
 import type { LayerContext, TileLayer, UpdateParameters } from 'deck.gl'
 import { createServer } from 'vite'
 import { createMapScene, type MapScene } from '../../src/feature/genshin-map/core/scene'
+import {
+  getScopeTileLevels,
+  getTileLevels,
+  groupTileScopes,
+  isScopeTileFile,
+  iterateScopeTileQueries,
+  iterateTileIndices,
+} from '../../src/feature/genshin-map/core/tile-grid'
 import { GenshinTileLayer } from '../../src/feature/genshin-map/layers/genshin-tile-layer'
 import type { MarkerThin, ResolvedTileset, TileLoader } from '../../src/feature/genshin-map/types'
 import { deferred } from './deferred'
@@ -178,6 +186,100 @@ function createTestTileset(t: TestContext, loadTile: TileLoader) {
     return tiles.selectedTiles![0]
   }
 }
+
+test('the preload pyramid matches Deck indices at aligned, fractional and negative bounds', (t) => {
+  const sources: ResolvedTileset[] = [
+    tileset,
+    { ...tileset, tilesOffset: [-4096, -2048], size: [2048, 2048] },
+    { ...tileset, tilesOffset: [-300.5, -127.25], size: [813, 255.5] },
+  ]
+  for (const data of sources) {
+    const layer = new GenshinTileLayer({ id: 'tiles', data, loadTile: () => assert.fail() })
+    const native = layer.renderLayers()[0] as TileLayer
+    const tiles = new native.props.TilesetClass(native._getTilesetOptions())
+    t.after(() => tiles.finalize())
+
+    const levels = getTileLevels(data)
+    assert.deepEqual(
+      levels.map(({ z }) => z),
+      [-3, -2, -1, 0],
+    )
+    for (const level of levels) {
+      const viewport = new OrthographicViewport({
+        // Deliberately wider than each extent so Deck clips all four edges.
+        width: data.size[0] + 100,
+        height: data.size[1] + 100,
+        target: [data.tilesOffset[0] + data.size[0] / 2, data.tilesOffset[1] + data.size[1] / 2],
+        zoom: level.z,
+      })
+      const expected = tiles.getTileIndices({ viewport, zRange: null })
+      assert.deepEqual([...iterateTileIndices(level)], expected)
+      assert.equal(level.total, expected.length)
+    }
+  }
+})
+
+test('tile codes cover the union of member extents independently for each file extension', () => {
+  const sources: ResolvedTileset[] = [
+    { ...tileset, id: 'area-1', tilesOffset: [-768, -512], size: [768, 1024] },
+    { ...tileset, id: 'area-2', tilesOffset: [-256, -128], size: [768, 512] },
+    { ...tileset, id: 'area-3', tilesOffset: [2048, 2048], size: [256, 256] },
+  ]
+  sources.push({ ...sources[0], id: 'alias' }, { ...sources[1], id: 'area-4', extension: 'png' })
+  const scopes = groupTileScopes([
+    ...sources,
+    { ...tileset, pathId: '' },
+    { ...tileset, pathId: '  ' },
+    { ...tileset, pathId: ' other ' },
+  ])
+  assert.deepEqual([...scopes.keys()], ['test', ' other '])
+  const scope = scopes.get('test')!
+  const levels = getScopeTileLevels(scope)
+  for (const level of levels) {
+    const filename = ({ x, y }: { x: number; y: number }, extension: string) =>
+      `${x}_${y}.${extension}`
+    const expected = new Set(
+      sources.flatMap((source) =>
+        [...iterateTileIndices(getTileLevels(source).find(({ z }) => z === level.z)!)].map(
+          (index) => filename(index, source.extension),
+        ),
+      ),
+    )
+    const actual = [...iterateScopeTileQueries(scope, level)]
+    assert.equal(level.total, expected.size)
+    assert.equal(actual.length, expected.size)
+    assert.ok(
+      actual.every(
+        ({ pathId, z, zMapping }) => pathId === 'test' && z === level.z && zMapping === 13,
+      ),
+    )
+    assert.deepEqual(new Set(actual.map((query) => filename(query, query.extension))), expected)
+    assert.ok([...expected].every((file) => isScopeTileFile(level, file)))
+  }
+  const finest = levels.at(-1)!
+  assert.equal(isScopeTileFile(finest, '5_5.webp'), false)
+  assert.equal(isScopeTileFile(finest, '8_8.png'), false)
+  assert.equal(isScopeTileFile(finest, '08_8.webp'), false)
+})
+
+test('scope totals and the first preload query do not require expanding a large tile grid', () => {
+  const huge: ResolvedTileset = {
+    ...tileset,
+    tilesOffset: [0, 0],
+    size: [256_000_000, 256_000_000],
+  }
+  const scope = groupTileScopes([huge, { ...huge, id: 'alias' }]).get(tileset.pathId)!
+  const finest = getScopeTileLevels(scope).at(-1)!
+  assert.equal(finest.total, 1_000_000_000_000)
+  assert.deepEqual(iterateScopeTileQueries(scope, finest).next().value, {
+    pathId: tileset.pathId,
+    extension: tileset.extension,
+    x: 0,
+    y: 0,
+    z: 0,
+    zMapping: 13,
+  })
+})
 
 test('revisiting a tile retries an interrupted load in the same deck.gl tileset', async (t) => {
   let attempts = 0

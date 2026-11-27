@@ -1,5 +1,5 @@
 import { alovaInstance } from './alovaInstance'
-import { appConfigSchema, type AppConfig } from './schema'
+import { appConfigSchema, systemTilesSchema, type AppConfig, type SystemTiles } from './schema'
 
 /** 获取应用主配置 */
 export const getAppConfig = () => {
@@ -12,3 +12,9 @@ export const getAppConfig = () => {
     },
   })
 }
+
+export const getSystemTiles = () =>
+  alovaInstance.Get<SystemTiles>('/system.json', {
+    meta: { responseSchema: systemTilesSchema },
+    headers: { 'Content-Type': null },
+  })

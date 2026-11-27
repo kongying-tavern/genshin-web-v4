@@ -8,15 +8,18 @@ import {
   TextLayer,
 } from 'deck.gl'
 import type { Layer, UpdateParameters } from 'deck.gl'
+import {
+  getTileExtent,
+  getTileLevel,
+  getTileQuery,
+  getTileSpacing,
+  iterateTileIndices,
+  TILE_MAX_ZOOM,
+  TILE_MIN_ZOOM,
+  TILE_PIXEL_SIZE,
+  type TileExtent,
+} from '../../core/tile-grid'
 import type { ResolvedTileset, TileLoader } from '../../types'
-
-/** 缩放偏移量 */
-const ZOOM_MAPPING = 13
-/** TileLayer 的最小/最大 tile z（与 createTileLayer 的 minZoom/maxZoom 对齐） */
-const TILE_MIN_ZOOM = -3
-const TILE_MAX_ZOOM = 0
-/** TileLayer 的 tileSize（common space 单位） */
-const TILE_PIXEL_SIZE = 256
 
 export interface TileLayerDebugOptions {
   /** 是否显示 tile */
@@ -73,27 +76,6 @@ class GenshinTileset extends _Tileset2D {
   }
 }
 
-interface TileExtent {
-  xmin: number
-  xmax: number
-  ymin: number
-  ymax: number
-}
-
-/** 计算 tile 图层边界 */
-const getExtent = (data: ResolvedTileset): TileExtent => {
-  const {
-    size: { 0: w, 1: h },
-    tilesOffset: { 0: ox, 1: oy },
-  } = data
-  return {
-    xmin: ox,
-    xmax: w + ox,
-    ymin: oy,
-    ymax: h + oy,
-  }
-}
-
 /** 与 deck.gl TileLayer 一致的 effective z（clamp 到 min/maxZoom） */
 const getEffectiveTileZoom = (viewportZoom: number): number => {
   let z = Math.ceil(viewportZoom)
@@ -101,9 +83,6 @@ const getEffectiveTileZoom = (viewportZoom: number): number => {
   if (z > TILE_MAX_ZOOM) z = TILE_MAX_ZOOM
   return z
 }
-
-/** tile 在 common space 的边长 = tileSize * 2^(-z) */
-const getTileSpacing = (z: number): number => TILE_PIXEL_SIZE * Math.pow(2, -z)
 
 interface GridLayoutLine {
   sourcePosition: [number, number]
@@ -113,20 +92,17 @@ interface GridLayoutLine {
 /** 生成布局网格线段（覆盖 extent，对齐 tile 边界） */
 const buildGridLayout = (extent: TileExtent, z: number): GridLayoutLine[] => {
   const spacing = getTileSpacing(z)
-  const minTx = Math.floor(extent.xmin / spacing)
-  const maxTx = Math.ceil(extent.xmax / spacing)
-  const minTy = Math.floor(extent.ymin / spacing)
-  const maxTy = Math.ceil(extent.ymax / spacing)
-  const xStart = minTx * spacing
-  const xEnd = maxTx * spacing
-  const yStart = minTy * spacing
-  const yEnd = maxTy * spacing
+  const { minX, minY, endX, endY } = getTileLevel(extent, z)
+  const xStart = minX * spacing
+  const xEnd = endX * spacing
+  const yStart = minY * spacing
+  const yEnd = endY * spacing
   const lines: GridLayoutLine[] = []
-  for (let tx = minTx; tx <= maxTx; tx++) {
+  for (let tx = minX; tx <= endX; tx++) {
     const x = tx * spacing
     lines.push({ sourcePosition: [x, yStart], targetPosition: [x, yEnd] })
   }
-  for (let ty = minTy; ty <= maxTy; ty++) {
+  for (let ty = minY; ty <= endY; ty++) {
     const y = ty * spacing
     lines.push({ sourcePosition: [xStart, y], targetPosition: [xEnd, y] })
   }
@@ -141,18 +117,12 @@ interface TileLabel {
 /** 生成每个 tile 的索引标签（位于 tile 中心） */
 const buildTileLabels = (extent: TileExtent, z: number): TileLabel[] => {
   const spacing = getTileSpacing(z)
-  const minTx = Math.floor(extent.xmin / spacing)
-  const maxTx = Math.ceil(extent.xmax / spacing) - 1
-  const minTy = Math.floor(extent.ymin / spacing)
-  const maxTy = Math.ceil(extent.ymax / spacing) - 1
   const labels: TileLabel[] = []
-  for (let tx = minTx; tx <= maxTx; tx++) {
-    for (let ty = minTy; ty <= maxTy; ty++) {
-      labels.push({
-        position: [(tx + 0.5) * spacing, (ty + 0.5) * spacing],
-        text: `${tx},${ty},${z}`,
-      })
-    }
+  for (const { x, y } of iterateTileIndices(getTileLevel(extent, z))) {
+    labels.push({
+      position: [(x + 0.5) * spacing, (y + 0.5) * spacing],
+      text: `${x},${y},${z}`,
+    })
   }
   return labels
 }
@@ -163,8 +133,6 @@ const createTileLayer = (
   visible: boolean,
   loadTile: TileLoader,
 ) => {
-  const { xmax, xmin, ymax, ymin } = getExtent(tileset)
-
   const tileLayer = new TileLayer<TileData | null>({
     id: `${id}-${encodeURIComponent(tileset.pathId)}/${encodeURIComponent(tileset.extension)}`,
     data: null,
@@ -172,7 +140,7 @@ const createTileLayer = (
     minZoom: TILE_MIN_ZOOM,
     maxZoom: TILE_MAX_ZOOM,
     tileSize: TILE_PIXEL_SIZE,
-    extent: [xmin, ymin, xmax, ymax],
+    extent: getTileExtent(tileset),
     refinementStrategy: 'best-available',
     TilesetClass: GenshinTileset,
     maxCacheByteSize: 512 * 2 ** 20,
@@ -180,17 +148,7 @@ const createTileLayer = (
     getTileData: async ({ index, signal }) => {
       signal?.throwIfAborted()
       try {
-        const bmp = await loadTile(
-          {
-            pathId: tileset.pathId,
-            x: index.x,
-            y: index.y,
-            z: index.z,
-            zMapping: ZOOM_MAPPING,
-            extension: tileset.extension,
-          },
-          signal,
-        )
+        const bmp = await loadTile(getTileQuery(tileset, index), signal)
         if (signal?.aborted) {
           bmp.close()
           signal.throwIfAborted()
@@ -242,11 +200,11 @@ export class GenshinTileLayer extends CompositeLayer<GenshinTileLayerProps> {
 
   override renderLayers() {
     const { data, visible, debug, loadTile, id } = this.props
-    const extent = getExtent(data)
     const layers: Layer[] =
       !debug || debug.showTile ? [createTileLayer(id, data, visible, loadTile)] : []
 
     if (debug) {
+      const extent = getTileExtent(data)
       const z = getEffectiveTileZoom(this.context.viewport.zoom)
       this.state.debugZoom = z
 
@@ -267,11 +225,12 @@ export class GenshinTileLayer extends CompositeLayer<GenshinTileLayerProps> {
       }
 
       if (debug.showBounds) {
+        const [minX, minY, maxX, maxY] = extent
         const ring: [number, number][] = [
-          [extent.xmin, extent.ymin],
-          [extent.xmax, extent.ymin],
-          [extent.xmax, extent.ymax],
-          [extent.xmin, extent.ymax],
+          [minX, minY],
+          [maxX, minY],
+          [maxX, maxY],
+          [minX, maxY],
         ]
         layers.push(
           new PolygonLayer<[number, number][]>({

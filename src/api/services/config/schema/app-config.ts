@@ -90,7 +90,7 @@ const configExtraSchema = z
   .object({
     '1_6_island': configExtra16IslandSchema.optional(),
     '2_8_island': configExtra28IslandSchema.optional(),
-    underground: configExtraUndergroundSchema.optional(),
+    'underground': configExtraUndergroundSchema.optional(),
   })
   .meta({ description: '附加配置' })
 /** 附加配置 */
@@ -179,3 +179,6 @@ export const appConfigSchema = z
   .meta({ description: '应用主配置' })
 /** 应用主配置 */
 export type AppConfig = z.infer<typeof appConfigSchema>
+
+export const systemTilesSchema = appConfigSchema.pick({ tiles: true }).required()
+export type SystemTiles = z.infer<typeof systemTilesSchema>
