@@ -97,11 +97,11 @@ export async function invalidateTileCache(path: string, filename: string, data: 
   await requestCache({ id: ++nextId, type: 'invalidate', path, filename, data })
 }
 
-/** null 表示无法读取存储；不存在的目录是空清单。 */
+/** 返回文件名及字节数；不存在的目录是空清单，null 表示无法读取存储。 */
 export async function listTileCache(path: string, signal: AbortSignal) {
-  const names = await requestCache({ id: ++nextId, type: 'list', path }, signal)
+  const sizes = await requestCache({ id: ++nextId, type: 'list', path }, signal)
   signal.throwIfAborted()
-  return Array.isArray(names) ? names : null
+  return sizes instanceof Map ? sizes : null
 }
 
 if (import.meta.hot) import.meta.hot.dispose(closeTileCache)

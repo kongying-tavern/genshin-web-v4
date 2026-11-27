@@ -14,5 +14,5 @@ export type TileCacheRequest =
 
 export interface TileCacheReply {
   id: number
-  data?: ArrayBuffer | string[] | boolean | null
+  data?: ArrayBuffer | Map<string, number> | boolean | null
 }

@@ -7,6 +7,7 @@ import { deferred } from './deferred'
 
 type Assets = typeof import('../../src/api/services/assets/apiDefinitions')
 type TileResources = typeof import('../../src/api/services/assets/tile-resource')
+type ResourceStats = typeof import('../../src/feature/genshin-map/use-tile-resources')
 
 const source = '/src/api/services/assets/apiDefinitions.ts'
 const query = { pathId: 'surface', x: 1, y: 2, z: -1, zMapping: 13 }
@@ -94,6 +95,31 @@ test(
 
     // Read while the background write is queued, then verify the worker retains the read handle.
     assert.equal(await load(page), first.width)
+    const stats = await page.evaluateHandle(async ({ pathId, z }) => {
+      const source = '/src/feature/genshin-map/use-tile-resources.ts'
+      const { useTileResources } = (await import(source)) as ResourceStats
+      const { levels, scanning } = useTileResources(() => ({
+        code: pathId,
+        tilesets: [
+          {
+            id: pathId,
+            pathId,
+            center: [0, 0],
+            tilesOffset: [0, 0],
+            size: [1536, 1536],
+            extension: 'png',
+          },
+        ],
+      }))
+      return () => {
+        if (scanning.value) return null
+        const { loaded, bytes } = levels.value.find((level) => level.z === z)!
+        return { loaded, bytes }
+      }
+    }, query)
+    await page.waitForFunction((read) => read() !== null, stats)
+    const cachedStats = { loaded: 1, bytes: png.length }
+    assert.deepEqual(await stats.evaluate((read) => read()), cachedStats)
     const worker = page.workers().find((worker) => worker.url().includes('tile-cache.worker'))
     assert.ok(worker)
     const opens = await worker.evaluateHandle(() => {
@@ -109,6 +135,7 @@ test(
     })
     assert.equal(await load(page), first.width)
     assert.equal(await opens.evaluate((calls) => calls.count), 0)
+    assert.deepEqual(await stats.evaluate((read) => read()), cachedStats)
     await opens.dispose()
     const cached = await page.evaluateHandle(async () => {
       let dir = await navigator.storage.getDirectory()
@@ -146,6 +173,7 @@ test(
     })
     body = Buffer.from('invalid downloaded tile')
     await assert.rejects(load(page), /decode|image/i)
+    assert.deepEqual(await stats.evaluate((read) => read()), { loaded: 0, bytes: 0 })
     await closeTileCache(page)
     const remaining = await cached.evaluate(async (handle) => {
       try {
@@ -160,6 +188,8 @@ test(
     assert.equal(await load(page), first.width)
     assert.equal(requests, 4)
     await closeTileCache(page)
+    assert.deepEqual(await stats.evaluate((read) => read()), cachedStats)
+    await stats.dispose()
     await cached.dispose()
     await page.reload()
     assert.equal(await load(page), first.width)

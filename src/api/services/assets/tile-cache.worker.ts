@@ -106,20 +106,20 @@ const invalidateTile = async (
 }
 
 const listTiles = async ({ path, id }: Extract<TileCacheRequest, { type: 'list' }>) => {
+  const sizes = new Map<string, number>()
   let directory: FileSystemDirectoryHandle
   try {
     directory = await resolveDirectory(path)
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'NotFoundError') return []
+    if (error instanceof DOMException && error.name === 'NotFoundError') return sizes
     throw error
   }
-  const names: string[] = []
   let batch: FileSystemFileHandle[] = []
   const inspect = async (handle: FileSystemFileHandle) => {
     // 中断的首次写入有可能留下一个空文件。
     try {
       const file = await handle.getFile()
-      if (file.size > 0) names.push(handle.name)
+      if (file.size > 0) sizes.set(handle.name, file.size)
     } catch (error) {
       // 目录遍历期间，地图可能刚移除了损坏的文件。
       if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
@@ -135,7 +135,7 @@ const listTiles = async ({ path, id }: Extract<TileCacheRequest, { type: 'list' 
     }
   }
   await Promise.all(batch.map(inspect))
-  return names
+  return sizes
 }
 
 const reply = (id: number, data?: TileCacheReply['data']) =>

@@ -22,13 +22,14 @@ import type { ScopeTileLevel, TileScope } from './core/tile-grid'
 
 interface ResourceLevel extends ScopeTileLevel {
   loaded: number
+  bytes: number
 }
 
 interface CacheDirectory {
   level: ResourceLevel
   declaredTotal: number
   path: string
-  files: Set<string>
+  files: Map<string, number>
   missing: Set<string>
 }
 
@@ -75,10 +76,10 @@ export function useTileResources(selected: () => TileScope | undefined) {
       if (!scope) return
 
       const current = getScopeTileLevels(scope).map((level) => ({
-        level: shallowReactive({ ...level, loaded: 0 }),
+        level: shallowReactive({ ...level, loaded: 0, bytes: 0 }),
         declaredTotal: level.total,
         path: tileDirectory(scope.code, level.z + TILE_ZOOM_MAPPING),
-        files: new Set<string>(),
+        files: new Map<string, number>(),
         missing: new Set<string>(),
         observedDuringScan: new Set<string>(),
       }))
@@ -94,13 +95,15 @@ export function useTileResources(selected: () => TileScope | undefined) {
         if (directory) setMissing(directory, filename, missing)
       })
       // 扫描目录时地图还在加载；让较新的读取、写入结果覆盖目录快照。
-      const stop = onTileCacheChange((path, filename, cached) => {
+      const stop = onTileCacheChange((path, filename, bytes) => {
         const directory = directoryFor(path, filename)
         if (!directory) return
         if (scanning.value) directory.observedDuringScan.add(filename)
-        if (cached) directory.files.add(filename)
-        else directory.files.delete(filename)
-        setMissing(directory, filename, !cached && isTileMissing(path, filename))
+        const previousBytes = directory.files.get(filename) ?? 0
+        if (bytes === null) directory.files.delete(filename)
+        else directory.files.set(filename, bytes)
+        directory.level.bytes += (bytes ?? 0) - previousBytes
+        setMissing(directory, filename, bytes === null && isTileMissing(path, filename))
         directory.level.loaded = directory.files.size
       })
       onCleanup(() => {
@@ -113,21 +116,23 @@ export function useTileResources(selected: () => TileScope | undefined) {
       try {
         await Promise.all(
           current.map(async (directory) => {
-            const [filenames, missing] = await Promise.all([
+            const [sizes, missing] = await Promise.all([
               listTileCache(directory.path, scan.signal),
               getMissingTiles(directory.path),
             ])
             if (scan.signal.aborted) return
-            if (!filenames) {
+            if (!sizes) {
               unavailable.value = true
               return
             }
-            for (const name of filenames) {
+            let scannedBytes = 0
+            for (const [name, bytes] of sizes) {
               if (
                 !directory.observedDuringScan.has(name) &&
                 isScopeTileFile(directory.level, name)
               ) {
-                directory.files.add(name)
+                directory.files.set(name, bytes)
+                scannedBytes += bytes
                 directory.missing.delete(name)
               }
             }
@@ -139,6 +144,7 @@ export function useTileResources(selected: () => TileScope | undefined) {
             }
             directory.level.total = directory.declaredTotal - directory.missing.size
             directory.level.loaded = directory.files.size
+            directory.level.bytes += scannedBytes
           }),
         )
       } catch {

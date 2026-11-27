@@ -25,17 +25,16 @@ const getFilename = ({ x, y, extension = 'png' }: TileQuery) => `${x}_${y}.${ext
 export const isKnownMissingTile = (query: TileQuery) =>
   isTileMissing(getDirectory(query), getFilename(query))
 
-const listeners = new Set<(path: string, filename: string, cached: boolean) => void>()
+type CacheListener = (path: string, filename: string, bytes: number | null) => void
+const listeners = new Set<CacheListener>()
 
-export function onTileCacheChange(
-  listener: (path: string, filename: string, cached: boolean) => void,
-) {
+export function onTileCacheChange(listener: CacheListener) {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
 
-function notify(path: string, filename: string, cached: boolean) {
-  for (const listener of listeners) listener(path, filename, cached)
+function notify(path: string, filename: string, bytes: number | null) {
+  for (const listener of listeners) listener(path, filename, bytes)
 }
 
 async function decodeTile(blob: Blob, signal?: AbortSignal) {
@@ -66,11 +65,11 @@ async function loadTile(path: string, filename: string, signal: AbortSignal): Pr
     try {
       const image = await decodeTile(cache, signal)
       if (isTileMissing(path, filename)) await clearMissingTile(path, filename)
-      notify(path, filename, true)
+      notify(path, filename, cache.size)
       return { blob: cache, image, stored: Promise.resolve(true) }
     } catch {
       signal.throwIfAborted()
-      notify(path, filename, false)
+      notify(path, filename, null)
       await invalidateTileCache(path, filename, cache)
     }
   }
@@ -88,7 +87,7 @@ async function loadTile(path: string, filename: string, signal: AbortSignal): Pr
   const image = await decodeTile(blob, signal)
   if (isTileMissing(path, filename)) await clearMissingTile(path, filename)
   const stored = writeTileCache(path, filename, blob).then((written) => {
-    if (written) notify(path, filename, true)
+    if (written) notify(path, filename, blob.size)
     return written
   })
   return { blob, image, stored }
