@@ -82,12 +82,26 @@ export default defineConfig(({ mode }) => {
       // 原神上线于 2020 年 9 月 28 日
       port: 20928,
       proxy,
+      // 依赖扫描（esbuild）不会解析 .vue 的 script 块，只在 .vue 中引用的依赖
+      // （如 deck.gl）要到浏览器访问路由时才会被发现，进而触发重新预构建与整页刷新。
+      // 启动时预热入口与页面，让这些依赖在浏览器接入前就完成预构建。
+      warmup: {
+        clientFiles: ['./src/main.ts', './src/pages/**/*.vue'],
+      },
     },
 
     resolve: {
       alias: {
         '@/': `${path.resolve(__dirname, 'src')}/`,
       },
+    },
+
+    optimizeDeps: {
+      // 依赖扫描（esbuild）无法发现以下依赖，只能等浏览器真正请求时才发现，
+      // 发现后 Vite 会重新预构建并整页刷新。提前声明可避免启动时的多次刷新。
+      // - vue-router/experimental：由 vue-router 插件生成的虚拟模块 vue-router/auto-routes 引入
+      // - protobufjs/minimal.js：只被 Worker（?worker&url）引用，扫描器不会进入 Worker 图
+      include: ['vue-router/experimental', 'protobufjs/minimal.js'],
     },
 
     plugins: [
