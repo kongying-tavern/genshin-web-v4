@@ -1,0 +1,6 @@
+export { default as GCheckbox } from './g-checkbox.vue'
+export { default as GInput } from './g-input.vue'
+export { default as GRadioGroup } from './g-radio-group.vue'
+export { default as GSelect } from './g-select.vue'
+export { default as GSwitch } from './g-switch.vue'
+export { default as GTextarea } from './g-textarea.vue'

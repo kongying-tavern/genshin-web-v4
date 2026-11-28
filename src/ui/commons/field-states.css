@@ -1,0 +1,59 @@
+/* 文本控件和 Select 触发器共用状态，模板中的原子类消费这些变量。 */
+:where(.g-input, .g-textarea, .g-select__trigger) {
+  --g-field-surface: light-dark(#fff, var(--gl-0));
+  --g-field-hover-surface: color-mix(in oklab, var(--g-field-surface), var(--gl-1) 45%);
+  --g-field-hover-border: var(--gl-5);
+  --g-field-accent: var(--color-brand-6);
+  --g-field-danger: light-dark(#a33124, #ffa99a);
+  --g-field-bg: var(--g-field-surface);
+  --g-field-border: var(--gl-4);
+  --g-field-text: var(--gl-9);
+  --g-field-placeholder: var(--gl-6);
+  --g-field-outline: transparent;
+  --g-field-cursor: text;
+}
+
+:where(.g-select__trigger) {
+  --g-field-cursor: pointer;
+}
+
+:where(.g-input, .g-textarea):read-only {
+  --g-field-surface: var(--gl-1);
+  --g-field-hover-surface: var(--g-field-surface);
+  --g-field-hover-border: var(--gl-4);
+}
+
+:where(.g-input, .g-textarea, .g-select__trigger):hover {
+  --g-field-bg: var(--g-field-hover-surface);
+  --g-field-border: var(--g-field-hover-border);
+}
+
+:where(.g-select__trigger):active,
+:where(.g-select__trigger)[data-state='open'] {
+  --g-field-bg: var(--gl-1);
+}
+
+:where(.g-input, .g-textarea, .g-select__trigger):focus-visible,
+:where(.g-select__trigger)[data-state='open'] {
+  --g-field-border: var(--g-field-accent);
+  --g-field-outline: var(--g-field-accent);
+}
+
+:where(.g-select__trigger)[data-placeholder] {
+  --g-field-text: var(--g-field-placeholder);
+}
+
+:where(.g-input, .g-textarea):user-invalid,
+:where(.g-input, .g-textarea, .g-select__trigger)[aria-invalid='true'] {
+  --g-field-accent: var(--g-field-danger);
+  --g-field-border: var(--g-field-danger);
+}
+
+:where(.g-input, .g-textarea, .g-select__trigger):disabled {
+  --g-field-bg: var(--gl-1);
+  --g-field-border: var(--gl-2);
+  --g-field-text: var(--gl-6);
+  --g-field-placeholder: var(--gl-6);
+  --g-field-outline: transparent;
+  --g-field-cursor: not-allowed;
+}

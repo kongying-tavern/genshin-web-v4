@@ -1,0 +1,50 @@
+/* 选择控件从 Reka UI 的数据属性读取状态，命中多个状态时以禁用为准。 */
+:where(.g-checkbox, .g-radio-group__item, .g-switch) {
+  --g-choice-surface: light-dark(#fff, var(--gl-0));
+  --g-choice-hover: var(--color-brand-0);
+  --g-choice-pressed: var(--color-brand-1);
+  --g-choice-bg: var(--g-choice-surface);
+  --g-choice-border: var(--gl-5);
+  --g-choice-ink: var(--gl-8);
+  --g-choice-label: var(--gl-9);
+  --g-choice-outline: transparent;
+  --g-choice-cursor: pointer;
+}
+
+:where(.g-switch) {
+  --g-choice-surface: var(--gl-2);
+  --g-choice-hover: var(--gl-3);
+  --g-choice-pressed: var(--gl-4);
+}
+
+:where(.g-checkbox, .g-radio-group__item, .g-switch):is(
+  [data-state='checked'],
+  [data-state='indeterminate']
+) {
+  --g-choice-surface: var(--color-brand-7);
+  --g-choice-hover: var(--color-brand-8);
+  --g-choice-pressed: var(--color-brand-9);
+  --g-choice-border: var(--g-choice-bg);
+  --g-choice-ink: light-dark(#fff, var(--gl-0));
+}
+
+:where(.g-checkbox, .g-radio-group__item, .g-switch):hover {
+  --g-choice-bg: var(--g-choice-hover);
+}
+
+:where(.g-checkbox, .g-radio-group__item, .g-switch):active {
+  --g-choice-bg: var(--g-choice-pressed);
+}
+
+:where(.g-checkbox, .g-radio-group__item, .g-switch):focus-visible {
+  --g-choice-outline: var(--color-brand-6);
+}
+
+:where(.g-checkbox, .g-radio-group__item, .g-switch):disabled {
+  --g-choice-bg: var(--gl-1);
+  --g-choice-border: var(--gl-3);
+  --g-choice-ink: var(--gl-5);
+  --g-choice-label: var(--gl-6);
+  --g-choice-outline: transparent;
+  --g-choice-cursor: not-allowed;
+}
