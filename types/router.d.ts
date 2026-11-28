@@ -40,6 +40,7 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | '/development/'
       | '/development/commons'
+      | '/development/game'
       | '/development/icon-container'
       | '/development/map-filter'
       | '/development/marker-texture-render'
@@ -55,6 +56,13 @@ declare module 'vue-router/auto-routes' {
     '/development/commons': RouteRecordInfo<
       '/development/commons',
       '/development/commons',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
+    '/development/game': RouteRecordInfo<
+      '/development/game',
+      '/development/game',
       Record<never, never>,
       Record<never, never>,
       | never
@@ -132,6 +140,7 @@ declare module 'vue-router/auto-routes' {
         | '/development'
         | '/development/'
         | '/development/commons'
+        | '/development/game'
         | '/development/icon-container'
         | '/development/map-filter'
         | '/development/marker-texture-render'
@@ -148,6 +157,12 @@ declare module 'vue-router/auto-routes' {
     'src/pages/development/commons.vue': {
       routes:
         | '/development/commons'
+      views:
+        | never
+    }
+    'src/pages/development/game.vue': {
+      routes:
+        | '/development/game'
       views:
         | never
     }
