@@ -284,31 +284,31 @@ export const kongying = $root.kongying = (() => {
                 _depth = 0;
             if (_depth > $util.recursionLimit)
                 throw $Error("max depth exceeded");
-            if (message.version != null && $Object.hasOwnProperty.call(message, "version"))
+            if (message.version != null && $Object.hasOwnProperty.call(message, "version") && (typeof message.version === "object" ? message.version.low || message.version.high : message.version !== 0))
                 writer.uint32(/* id 1, wireType 0 =*/8).uint64(message.version);
-            if (message.id != null && $Object.hasOwnProperty.call(message, "id"))
+            if (message.id != null && $Object.hasOwnProperty.call(message, "id") && (typeof message.id === "object" ? message.id.low || message.id.high : message.id !== 0))
                 writer.uint32(/* id 2, wireType 0 =*/16).uint64(message.id);
-            if (message.creatorId != null && $Object.hasOwnProperty.call(message, "creatorId"))
+            if (message.creatorId != null && $Object.hasOwnProperty.call(message, "creatorId") && (typeof message.creatorId === "object" ? message.creatorId.low || message.creatorId.high : message.creatorId !== 0))
                 writer.uint32(/* id 3, wireType 0 =*/24).uint64(message.creatorId);
             if (message.createTime != null && $Object.hasOwnProperty.call(message, "createTime"))
                 writer.uint32(/* id 4, wireType 0 =*/32).uint64(message.createTime);
-            if (message.updaterId != null && $Object.hasOwnProperty.call(message, "updaterId"))
+            if (message.updaterId != null && $Object.hasOwnProperty.call(message, "updaterId") && (typeof message.updaterId === "object" ? message.updaterId.low || message.updaterId.high : message.updaterId !== 0))
                 writer.uint32(/* id 5, wireType 0 =*/40).uint64(message.updaterId);
             if (message.updateTime != null && $Object.hasOwnProperty.call(message, "updateTime"))
                 writer.uint32(/* id 6, wireType 0 =*/48).uint64(message.updateTime);
-            if (message.markerTitle != null && $Object.hasOwnProperty.call(message, "markerTitle"))
+            if (message.markerTitle != null && $Object.hasOwnProperty.call(message, "markerTitle") && message.markerTitle !== "")
                 writer.uint32(/* id 8, wireType 2 =*/66).string(message.markerTitle);
-            if (message.position != null && $Object.hasOwnProperty.call(message, "position"))
+            if (message.position != null && $Object.hasOwnProperty.call(message, "position") && message.position !== "")
                 writer.uint32(/* id 9, wireType 2 =*/74).string(message.position);
-            if (message.content != null && $Object.hasOwnProperty.call(message, "content"))
+            if (message.content != null && $Object.hasOwnProperty.call(message, "content") && message.content !== "")
                 writer.uint32(/* id 10, wireType 2 =*/82).string(message.content);
-            if (message.picture != null && $Object.hasOwnProperty.call(message, "picture"))
+            if (message.picture != null && $Object.hasOwnProperty.call(message, "picture") && message.picture !== "")
                 writer.uint32(/* id 11, wireType 2 =*/90).string(message.picture);
-            if (message.videoPath != null && $Object.hasOwnProperty.call(message, "videoPath"))
+            if (message.videoPath != null && $Object.hasOwnProperty.call(message, "videoPath") && message.videoPath !== "")
                 writer.uint32(/* id 12, wireType 2 =*/98).string(message.videoPath);
-            if (message.refreshTime != null && $Object.hasOwnProperty.call(message, "refreshTime"))
+            if (message.refreshTime != null && $Object.hasOwnProperty.call(message, "refreshTime") && (typeof message.refreshTime === "object" ? message.refreshTime.low || message.refreshTime.high : message.refreshTime !== 0))
                 writer.uint32(/* id 13, wireType 0 =*/104).int64(message.refreshTime);
-            if (message.hiddenFlag != null && $Object.hasOwnProperty.call(message, "hiddenFlag"))
+            if (message.hiddenFlag != null && $Object.hasOwnProperty.call(message, "hiddenFlag") && message.hiddenFlag !== 0)
                 writer.uint32(/* id 14, wireType 0 =*/112).uint32(message.hiddenFlag);
             if (message.itemList != null && message.itemList.length)
                 for (let i = 0; i < message.itemList.length; ++i)
@@ -317,11 +317,11 @@ export const kongying = $root.kongying = (() => {
                 writer.uint32(/* id 100, wireType 0 =*/800).uint64(message.markerCreatorId);
             if (message.pictureCreatorId != null && $Object.hasOwnProperty.call(message, "pictureCreatorId"))
                 writer.uint32(/* id 101, wireType 0 =*/808).uint64(message.pictureCreatorId);
-            if (message.markerStamp != null && $Object.hasOwnProperty.call(message, "markerStamp"))
+            if (message.markerStamp != null && $Object.hasOwnProperty.call(message, "markerStamp") && message.markerStamp !== "")
                 writer.uint32(/* id 200, wireType 2 =*/1602).string(message.markerStamp);
             if (message.extra != null && $Object.hasOwnProperty.call(message, "extra"))
                 $root.kongying.MarkerExtra.encode(message.extra, writer.uint32(/* id 400, wireType 2 =*/3202).fork(), _depth + 1).ldelim();
-            if (message.linkageId != null && $Object.hasOwnProperty.call(message, "linkageId"))
+            if (message.linkageId != null && $Object.hasOwnProperty.call(message, "linkageId") && message.linkageId !== "")
                 writer.uint32(/* id 500, wireType 2 =*/4002).string(message.linkageId);
             if (message.$unknowns != null && $Object.hasOwnProperty.call(message, "$unknowns"))
                 for (let i = 0; i < message.$unknowns.length; ++i)
@@ -1062,11 +1062,11 @@ export const kongying = $root.kongying = (() => {
                 _depth = 0;
             if (_depth > $util.recursionLimit)
                 throw $Error("max depth exceeded");
-            if (message.itemId != null && $Object.hasOwnProperty.call(message, "itemId"))
+            if (message.itemId != null && $Object.hasOwnProperty.call(message, "itemId") && (typeof message.itemId === "object" ? message.itemId.low || message.itemId.high : message.itemId !== 0))
                 writer.uint32(/* id 1, wireType 0 =*/8).uint64(message.itemId);
-            if (message.iconId != null && $Object.hasOwnProperty.call(message, "iconId"))
+            if (message.iconId != null && $Object.hasOwnProperty.call(message, "iconId") && (typeof message.iconId === "object" ? message.iconId.low || message.iconId.high : message.iconId !== 0))
                 writer.uint32(/* id 2, wireType 0 =*/16).uint64(message.iconId);
-            if (message.count != null && $Object.hasOwnProperty.call(message, "count"))
+            if (message.count != null && $Object.hasOwnProperty.call(message, "count") && message.count !== 0)
                 writer.uint32(/* id 10, wireType 0 =*/80).uint32(message.count);
             if (message.$unknowns != null && $Object.hasOwnProperty.call(message, "$unknowns"))
                 for (let i = 0; i < message.$unknowns.length; ++i)
@@ -1816,7 +1816,7 @@ export const kongying = $root.kongying = (() => {
                 _depth = 0;
             if (_depth > $util.recursionLimit)
                 throw $Error("max depth exceeded");
-            if (message.isUnderground != null && $Object.hasOwnProperty.call(message, "isUnderground"))
+            if (message.isUnderground != null && $Object.hasOwnProperty.call(message, "isUnderground") && message.isUnderground !== false)
                 writer.uint32(/* id 1, wireType 0 =*/8).bool(message.isUnderground);
             if (message.isGlobal != null && $Object.hasOwnProperty.call(message, "isGlobal"))
                 writer.uint32(/* id 2, wireType 0 =*/16).bool(message.isGlobal);
@@ -2145,11 +2145,11 @@ export const kongying = $root.kongying = (() => {
                 _depth = 0;
             if (_depth > $util.recursionLimit)
                 throw $Error("max depth exceeded");
-            if (message.id != null && $Object.hasOwnProperty.call(message, "id"))
+            if (message.id != null && $Object.hasOwnProperty.call(message, "id") && (typeof message.id === "object" ? message.id.low || message.id.high : message.id !== 0))
                 writer.uint32(/* id 1, wireType 0 =*/8).uint64(message.id);
-            if (message.minZoom != null && $Object.hasOwnProperty.call(message, "minZoom"))
+            if (message.minZoom != null && $Object.hasOwnProperty.call(message, "minZoom") && !$Object.is(message.minZoom, 0))
                 writer.uint32(/* id 2, wireType 5 =*/21).float(message.minZoom);
-            if (message.maxZoom != null && $Object.hasOwnProperty.call(message, "maxZoom"))
+            if (message.maxZoom != null && $Object.hasOwnProperty.call(message, "maxZoom") && !$Object.is(message.maxZoom, 0))
                 writer.uint32(/* id 3, wireType 5 =*/29).float(message.maxZoom);
             if (message.$unknowns != null && $Object.hasOwnProperty.call(message, "$unknowns"))
                 for (let i = 0; i < message.$unknowns.length; ++i)
@@ -2210,7 +2210,7 @@ export const kongying = $root.kongying = (() => {
                 case 2: {
                         if (wireType !== 5)
                             break;
-                        if ((value = reader.float()) !== 0)
+                        if (!$Object.is(value = reader.float(), 0))
                             message.minZoom = value;
                         else
                             delete message.minZoom;
@@ -2219,7 +2219,7 @@ export const kongying = $root.kongying = (() => {
                 case 3: {
                         if (wireType !== 5)
                             break;
-                        if ((value = reader.float()) !== 0)
+                        if (!$Object.is(value = reader.float(), 0))
                             message.maxZoom = value;
                         else
                             delete message.maxZoom;
@@ -2309,10 +2309,10 @@ export const kongying = $root.kongying = (() => {
                     else if (typeof object.id === "object")
                         message.id = new $util.LongBits(object.id.low >>> 0, object.id.high >>> 0).toNumber(true);
             if (object.minZoom != null)
-                if ($Number(object.minZoom) !== 0)
+                if (!$Object.is($Number(object.minZoom), 0))
                     message.minZoom = $Number(object.minZoom);
             if (object.maxZoom != null)
-                if ($Number(object.maxZoom) !== 0)
+                if (!$Object.is($Number(object.maxZoom), 0))
                     message.maxZoom = $Number(object.maxZoom);
             return message;
         };
@@ -2472,7 +2472,7 @@ export const kongying = $root.kongying = (() => {
                 _depth = 0;
             if (_depth > $util.recursionLimit)
                 throw $Error("max depth exceeded");
-            if (message.islandName != null && $Object.hasOwnProperty.call(message, "islandName"))
+            if (message.islandName != null && $Object.hasOwnProperty.call(message, "islandName") && message.islandName !== "")
                 writer.uint32(/* id 1, wireType 2 =*/10).string(message.islandName);
             if (message.islandState != null && message.islandState.length)
                 for (let i = 0; i < message.islandState.length; ++i)
@@ -3188,11 +3188,11 @@ export const kongying = $root.kongying = (() => {
                 _depth = 0;
             if (_depth > $util.recursionLimit)
                 throw $Error("max depth exceeded");
-            if (message.username != null && $Object.hasOwnProperty.call(message, "username"))
+            if (message.username != null && $Object.hasOwnProperty.call(message, "username") && message.username !== "")
                 writer.uint32(/* id 1, wireType 2 =*/10).string(message.username);
-            if (message.nickname != null && $Object.hasOwnProperty.call(message, "nickname"))
+            if (message.nickname != null && $Object.hasOwnProperty.call(message, "nickname") && message.nickname !== "")
                 writer.uint32(/* id 2, wireType 2 =*/18).string(message.nickname);
-            if (message.qq != null && $Object.hasOwnProperty.call(message, "qq"))
+            if (message.qq != null && $Object.hasOwnProperty.call(message, "qq") && message.qq !== "")
                 writer.uint32(/* id 3, wireType 2 =*/26).string(message.qq);
             if (message.phone != null && $Object.hasOwnProperty.call(message, "phone"))
                 writer.uint32(/* id 4, wireType 2 =*/34).string(message.phone);
@@ -3574,9 +3574,9 @@ export const google = $root.google = (() => {
                     _depth = 0;
                 if (_depth > $util.recursionLimit)
                     throw $Error("max depth exceeded");
-                if (message.seconds != null && $Object.hasOwnProperty.call(message, "seconds"))
+                if (message.seconds != null && $Object.hasOwnProperty.call(message, "seconds") && (typeof message.seconds === "object" ? message.seconds.low || message.seconds.high : message.seconds !== 0))
                     writer.uint32(/* id 1, wireType 0 =*/8).int64(message.seconds);
-                if (message.nanos != null && $Object.hasOwnProperty.call(message, "nanos"))
+                if (message.nanos != null && $Object.hasOwnProperty.call(message, "nanos") && message.nanos !== 0)
                     writer.uint32(/* id 2, wireType 0 =*/16).int32(message.nanos);
                 if (message.$unknowns != null && $Object.hasOwnProperty.call(message, "$unknowns"))
                     for (let i = 0; i < message.$unknowns.length; ++i)

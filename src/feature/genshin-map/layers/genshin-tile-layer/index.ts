@@ -1,13 +1,6 @@
-import {
-  CompositeLayer,
-  TileLayer,
-  _Tileset2D,
-  BitmapLayer,
-  LineLayer,
-  PolygonLayer,
-  TextLayer,
-} from 'deck.gl'
-import type { Layer, UpdateParameters } from 'deck.gl'
+import { CompositeLayer, type Layer, type UpdateParameters } from '@deck.gl/core'
+import { TileLayer, _Tileset2D } from '@deck.gl/geo-layers'
+import { BitmapLayer, LineLayer, PolygonLayer, TextLayer } from '@deck.gl/layers'
 import {
   getTileExtent,
   getTileLevel,

@@ -1,1 +1,10 @@
 ignoreScripts: true
+
+overrides:
+  '@alova/wormhole>glob': 14.0.2
+  '@alova/wormhole>zod': $zod
+  '@alova/wormhole>zod-validation-error': 3.5.3
+  '@loaders.gl/compression>fflate': 0.7.5
+  '@loaders.gl/textures>texture-compressor': '-'
+  'oxfmt>tinypool': 2.1.2
+  'protobufjs-cli>glob': 14.0.2

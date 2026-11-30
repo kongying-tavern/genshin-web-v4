@@ -1,4 +1,4 @@
-import type { LayerProps, PickingInfo } from 'deck.gl'
+import type { LayerProps, PickingInfo } from '@deck.gl/core'
 
 export interface MarkerThin {
   id: string

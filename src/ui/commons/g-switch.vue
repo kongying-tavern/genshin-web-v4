@@ -10,7 +10,7 @@ const props = defineProps<{
   value?: string
 }>()
 
-const model = defineModel<boolean>({ default: undefined })
+const model = defineModel<boolean | undefined>({ default: undefined })
 </script>
 
 <template>

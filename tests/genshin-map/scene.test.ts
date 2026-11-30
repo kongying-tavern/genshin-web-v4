@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
-import { OrthographicViewport } from '@deck.gl/core'
-import type { LayerContext, TileLayer, UpdateParameters } from 'deck.gl'
+import { OrthographicViewport, type LayerContext, type UpdateParameters } from '@deck.gl/core'
+import type { TileLayer } from '@deck.gl/geo-layers'
 import { createServer } from 'vite'
 import { createMapScene, type MapScene } from '../../src/feature/genshin-map/core/scene'
 import {

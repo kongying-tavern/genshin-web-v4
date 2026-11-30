@@ -12,7 +12,7 @@ const props = defineProps<{
   value?: string
 }>()
 
-const model = defineModel<CheckedState>({ default: undefined })
+const model = defineModel<CheckedState | undefined>({ default: undefined })
 </script>
 
 <template>

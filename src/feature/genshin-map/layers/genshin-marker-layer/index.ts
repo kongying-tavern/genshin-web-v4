@@ -1,5 +1,11 @@
-import { CompositeLayer, IconLayer, ScatterplotLayer } from 'deck.gl'
-import type { Layer, LayersList, CompositeLayerProps, IconLayerProps, Accessor } from 'deck.gl'
+import {
+  CompositeLayer,
+  type Accessor,
+  type CompositeLayerProps,
+  type Layer,
+  type LayersList,
+} from '@deck.gl/core'
+import { IconLayer, ScatterplotLayer, type IconLayerProps } from '@deck.gl/layers'
 import type { MarkerThin } from '../../types'
 import mixtureFs from './mixture-icon-layer.fs.glsl?raw'
 import { mixtureUniforms } from './mixture-icon-layer.uniforms'

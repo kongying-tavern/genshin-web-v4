@@ -1,4 +1,4 @@
-import type { Layer } from 'deck.gl'
+import type { Layer } from '@deck.gl/core'
 import { createMapScene } from '../core/scene'
 import type { MapMarkerEventHandler, TileSource } from '../types'
 import { GenshinMarkerLayer } from './genshin-marker-layer'
