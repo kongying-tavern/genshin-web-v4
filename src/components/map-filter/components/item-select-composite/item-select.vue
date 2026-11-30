@@ -174,8 +174,10 @@ function getTypeSelectedCount(typeId: number | undefined) {
 </script>
 
 <template>
-  <div class="flex-1 flex flex-col overflow-hidden rounded-lg border border-[--gl-1] bg-[--gl-0]">
-    <div class="shrink-0 p-2 border-b border-[--gl-1]">
+  <div
+    class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[--gl-1] bg-[--gl-0]"
+  >
+    <div class="shrink-0 border-b border-[--gl-1] p-1">
       <div
         class="flex h-8 items-center gap-1.5 rounded-md border border-[--gl-2] bg-[--gl-1] px-2 transition-colors focus-within:border-[--color-brand-5]"
       >
@@ -183,13 +185,14 @@ function getTypeSelectedCount(typeId: number | undefined) {
         <input
           v-model="searchText"
           type="text"
-          class="h-full flex-1 bg-transparent text-sm text-[--gl-12] outline-none placeholder:text-[--gl-6]"
+          class="h-full min-w-0 flex-1 bg-transparent text-base text-[--gl-12] outline-none placeholder:text-[--gl-6]"
           placeholder="搜索物品..."
+          aria-label="搜索物品"
         />
       </div>
     </div>
 
-    <div class="flex-1 flex overflow-hidden">
+    <div class="flex min-h-0 flex-1 overflow-hidden">
       <ItemSelectTypeList
         :item-type-list="itemTypeList"
         :selected-type-index="selectedTypeIndex"

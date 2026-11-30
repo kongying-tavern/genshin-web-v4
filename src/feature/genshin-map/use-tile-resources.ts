@@ -12,6 +12,7 @@ import {
   tileDirectory,
   TileStorageError,
 } from '@/api/services/assets/tile-resource'
+import { useAsyncStore } from '@/stores/async'
 import { isScopeTileFile, iterateScopeTileQueries, TILE_ZOOM_MAPPING } from './core/tile-grid'
 import type { ScopeTileLevel, TileResourceScope } from './core/tile-grid'
 
@@ -27,6 +28,12 @@ interface CacheDirectory {
   path: string
   files: Map<string, number>
   missing: Set<string>
+}
+
+interface TilePreloadTask {
+  title: string
+  writeFailed: string
+  loadFailed: (count: number) => string
 }
 
 function setMissing(directory: CacheDirectory, filename: string, missing: boolean) {
@@ -160,7 +167,7 @@ export function useTileResources(selected: () => TileResourceScope | undefined) 
     { immediate: true, flush: 'sync' },
   )
 
-  async function preload() {
+  async function preload(task?: TilePreloadTask) {
     const scope = selected()
     if (!scope || scanning.value || unavailable.value || running.value) return
     const controller = new AbortController()
@@ -169,6 +176,15 @@ export function useTileResources(selected: () => TileResourceScope | undefined) 
     failed.value = 0
     writeFailed.value = false
     const tiles = tilesToPreload(scope, directories)
+    const tasks = task ? useAsyncStore() : undefined
+    const taskId = task && tasks?.create({ title: task.title, controller })
+    const total = directories.reduce((sum, { level }) => sum + level.total - level.loaded, 0)
+    let completed = 0
+    let progress = 0
+    let loadErrors = 0
+    let cacheWriteFailed = false
+    if (taskId) tasks?.update(taskId, { progress: 0 })
+
     const consume = async () => {
       while (!controller.signal.aborted) {
         const next = tiles.next()
@@ -178,16 +194,34 @@ export function useTileResources(selected: () => TileResourceScope | undefined) 
         } catch (error) {
           if (controller.signal.aborted) return
           if (error instanceof TileStorageError) {
+            cacheWriteFailed = true
             writeFailed.value = true
             controller.abort()
+            return
           } else if (!(error instanceof MissingTileError)) {
-            failed.value++
+            failed.value = ++loadErrors
+          }
+        }
+        if (taskId && total > 0 && !controller.signal.aborted) {
+          const percent = Math.min(100, Math.floor((++completed / total) * 100))
+          if (percent > progress) {
+            progress = percent
+            tasks?.update(taskId, { progress: percent / 100 })
           }
         }
       }
     }
     try {
       await Promise.all(Array.from({ length: 4 }, consume))
+      if (task && taskId && tasks) {
+        if (cacheWriteFailed) tasks.fail(taskId, task.writeFailed)
+        else if (controller.signal.aborted) tasks.cancel(taskId)
+        else if (loadErrors) tasks.fail(taskId, task.loadFailed(loadErrors))
+        else tasks.finish(taskId)
+      }
+    } catch (error) {
+      if (taskId) tasks?.fail(taskId, error)
+      throw error
     } finally {
       if (job === controller) {
         job = undefined

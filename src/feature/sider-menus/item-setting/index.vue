@@ -74,7 +74,7 @@ onBeforeUnmount(clearPreview)
 </script>
 
 <template>
-  <div class="settings-content min-h-0 overflow-y-auto pb-2">
+  <div class="pb-2">
     <div class="flex items-center justify-between mx-2">
       <span>主题色</span>
       <button
@@ -122,12 +122,3 @@ onBeforeUnmount(clearPreview)
     <MapDebugCard />
   </div>
 </template>
-
-<style scoped>
-@media (max-width: 36rem) {
-  /* 避开固定在视口右下角的任务列表按钮。 */
-  .settings-content {
-    margin-bottom: calc(4rem + env(safe-area-inset-bottom));
-  }
-}
-</style>

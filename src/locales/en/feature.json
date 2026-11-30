@@ -25,6 +25,7 @@
   "sider.tiles.basemapStorage": "Basemap storage",
   "sider.tiles.cached": "{loaded} / {total} tiles cached",
   "sider.tiles.preload": "Preload",
+  "sider.tiles.preloadTask": "Preload tiles ({code})",
   "sider.tiles.cancel": "Cancel preload",
   "sider.tiles.retry": "Retry failed tiles",
   "sider.tiles.retryPreload": "Retry preload",

@@ -16,15 +16,15 @@ defineProps<ItemSelectItemProps>()
     v-bind="$attrs"
     class="item-select-item"
     :class="[
-      'h-10 flex items-center gap-2 px-3 cursor-pointer',
+      'h-10 flex items-center gap-1 px-1.5 cursor-pointer',
       'outline-none transition-colors select-none',
       selected ? 'is-selected font-bold' : '',
     ]"
   >
     <slot name="icon">
-      <IconRenderer class="shrink-0 size-6 rounded-full" :icon-id="item.iconId" />
+      <IconRenderer class="size-5 shrink-0 rounded-full" :icon-id="item.iconId" />
     </slot>
-    <span class="text-sm truncate">{{ item.name }}</span>
+    <span class="truncate text-sm" :title="item.name">{{ item.name }}</span>
     <slot name="suffix" />
   </div>
 </template>

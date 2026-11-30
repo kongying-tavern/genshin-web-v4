@@ -112,9 +112,9 @@ export async function openMapPage(
         return json({
           data: [
             { code: 'C:MD', id: 1, name: 'Mondstadt' },
-            { code: mondstadt, id: 11, parentId: 1, name: 'City' },
+            { code: mondstadt, id: 11, parentId: 1, name: 'City', isFinal: true },
             { code: 'C:LY', id: 2, name: 'Liyue' },
-            { code: liyue, id: 22, parentId: 2, name: 'Port' },
+            { code: liyue, id: 22, parentId: 2, name: 'Port', isFinal: true },
           ],
         })
       case '/main/api/item_type/get/list_all':
@@ -125,6 +125,9 @@ export async function openMapPage(
             record: [
               { id: 7, name: 'Mint', iconId: 3, typeIdList: [1] },
               { id: 8, name: 'Lotus', iconId: 3, typeIdList: [1] },
+              { id: 9, name: 'Mushroom', iconId: 3, typeIdList: [1] },
+              { id: 10, name: 'Berry', iconId: 3, typeIdList: [1] },
+              { id: 11, name: 'Apple', iconId: 3, typeIdList: [1] },
             ],
           },
         })

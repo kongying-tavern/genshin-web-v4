@@ -112,6 +112,7 @@ const visibleLocales = computed(() => {
   border: 1px solid var(--border-color);
   background: var(--control-bg);
   color: var(--text-color);
+  font-size: 16px;
   outline: none;
 }
 

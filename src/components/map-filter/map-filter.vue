@@ -18,6 +18,7 @@ const selectedChild = computed(() => areaStore.getAreaByCode(selectedAreaCode.va
 const selectedAreaIdList = computed(() => (selectedChild.value ? [selectedChild.value.id!] : []))
 
 const selectedFilterModeIndex = ref(0)
+const isAreaExpanded = ref(false)
 
 const selectedItemIds = ref<number[]>([])
 
@@ -31,32 +32,49 @@ watch(
 </script>
 
 <template>
-  <div
-    :class="[
-      'map-filter',
-      'w-96 h-120 p-1 rounded-xl flex flex-col bg-[--bg] shadow-[0_0_2px_var(--gl-1),0_0_0.5rem_var(--gl-1)] text-[--text-color]',
-    ]"
-  >
-    <!-- 筛选类型 -->
-    <FilterModeSelector v-model:selected-index="selectedFilterModeIndex" />
-
-    <!-- 地区选择器 -->
-    <AreaSelect
-      v-model="selectedAreaCode"
-      :area-source="areaStore.areaSource"
-      :loading="areaStore.loading"
-      v-model:selected-parent="selectedParent"
-      v-model:selected-child="selectedChild"
-    />
+  <div class="map-filter relative flex min-h-0 min-w-0 flex-1 flex-col text-[--text-color]">
+    <div class="filter-controls">
+      <FilterModeSelector
+        v-model:selected-index="selectedFilterModeIndex"
+        :inert="isAreaExpanded"
+      />
+      <AreaSelect
+        v-model="selectedAreaCode"
+        v-model:expanded="isAreaExpanded"
+        :area-source="areaStore.areaSource"
+        :loading="areaStore.loading"
+        :selected-parent="selectedParent"
+        :selected-child="selectedChild"
+        class="min-w-0"
+      />
+    </div>
 
     <!-- 物品选择器（含类型） -->
-    <ItemSelect v-model:selected-item-ids="selectedItemIds" :area-id-list="selectedAreaIdList" />
+    <ItemSelect
+      v-model:selected-item-ids="selectedItemIds"
+      :area-id-list="selectedAreaIdList"
+      :inert="isAreaExpanded"
+    />
   </div>
 </template>
 
 <style lang="css" scoped>
 .map-filter {
-  --bg: light-dark(oklch(0.99 0 0), oklch(0.31 0.02 251.5));
   --text-color: light-dark(oklch(0.38 0.02 269.72), oklch(0.92 0.02 83.06));
+  container: map-filter / size;
+}
+
+.filter-controls {
+  display: grid;
+  gap: 0.25rem;
+  flex: none;
+  margin-block-end: 0.25rem;
+}
+
+@container map-filter (height < 12rem) {
+  .filter-controls {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+  }
 }
 </style>

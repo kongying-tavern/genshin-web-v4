@@ -8,7 +8,5 @@ const areaCode = defineModel<string | undefined>('areaCode', {
 </script>
 
 <template>
-  <div class="flex-1 w-full">
-    <MapFilter class="mt-2 mx-auto" v-model:area-code="areaCode" />
-  </div>
+  <MapFilter v-model:area-code="areaCode" />
 </template>

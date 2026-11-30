@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Locator } from 'playwright'
+import type { Locator, Page } from 'playwright'
 import { deferred } from './deferred'
 import { liyue, markerId, mondstadt, openMapPage, waitForState } from './map-page'
 
 test('the Vue map page syncs actual filter selections, worker data, atlas and area routing', async (t) => {
   const { page, requests, unexpected, errors } = await openMapPage(t)
-  await page.locator('.collapse-button').click()
-  await page.getByText('Mint', { exact: true }).click()
+  await page.getByRole('button', { name: '过滤', exact: true }).click()
+  const filter = page.getByRole('region', { name: '过滤', exact: true })
+  await filter.getByRole('option', { name: 'Mint', exact: true }).click()
   await waitForState(page, { markerCount: 1 })
 
   const root = page.locator('[data-genshin-map]')
@@ -41,7 +42,7 @@ test('the Vue map page syncs actual filter selections, worker data, atlas and ar
   )
   const focused = { target: [200, 320] as const, zoom: 1 }
   await waitForState(page, { camera: focused })
-  await page.getByText('Lotus', { exact: true }).click()
+  await filter.getByRole('option', { name: 'Lotus', exact: true }).click()
   await waitForState(page, { markerCount: 2, camera: focused })
   const combined = await current.evaluate(({ handle }) => handle.execute({ type: 'listMarkers' }))
   assert.ok(combined.ok && combined.result && 'markers' in combined.result)
@@ -57,13 +58,16 @@ test('the Vue map page syncs actual filter selections, worker data, atlas and ar
       },
       { moduleUrl: '/src/router/index.ts', path },
     )
-  await navigate(`/map?area=${encodeURIComponent(liyue)}`)
+  await filter.getByRole('button', { name: /City/ }).click()
+  await filter.getByRole('option', { name: 'Liyue', exact: true }).click()
+  await filter.getByRole('option', { name: 'Port', exact: true }).click()
   await waitForState(page, {
     areaId: liyue,
     markerCount: 0,
     camera: { target: [330, 545], zoom: 0 },
   })
   assert.equal(await root.getAttribute('data-map-area'), liyue)
+  assert.equal(new URL(page.url()).searchParams.get('area'), liyue)
   assert.equal(
     await current.evaluate(
       ({ element }) => element === document.querySelector('[data-genshin-map]'),
@@ -85,16 +89,209 @@ test('the Vue map page syncs actual filter selections, worker data, atlas and ar
   assert.deepEqual(errors, [])
 })
 
+async function bounds(locator: Locator) {
+  const box = await locator.boundingBox()
+  assert.ok(box)
+  return box
+}
+
+// Simulate a soft keyboard that changes the visual viewport without resizing the layout viewport.
+async function setVisualViewport(page: Page, size?: { height: number; offsetTop: number }) {
+  await page.evaluate((size) => {
+    const viewport = window.visualViewport!
+    if (size) {
+      Object.defineProperties(viewport, {
+        height: { value: size.height, configurable: true },
+        offsetTop: { value: size.offsetTop, configurable: true },
+      })
+    } else {
+      Reflect.deleteProperty(viewport, 'height')
+      Reflect.deleteProperty(viewport, 'offsetTop')
+    }
+    viewport.dispatchEvent(new Event('resize'))
+  }, size)
+}
+
+test('the map menu preserves filter and camera state across layouts and closes one layer at a time', async (t) => {
+  const { page, errors } = await openMapPage(t)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const nav = page.getByRole('navigation', { name: '地图菜单' })
+  const filter = page.getByRole('region', { name: '过滤', exact: true })
+  const locale = page.getByRole('region', { name: '语言', exact: true })
+  const settings = page.getByRole('region', { name: '设置', exact: true })
+  const filterButton = nav.getByRole('button', { name: '过滤', exact: true })
+  const localeButton = nav.getByRole('button', { name: '语言', exact: true })
+  const close = filter.getByRole('button', { name: '关闭', exact: true })
+  const search = filter.getByPlaceholder('搜索物品...')
+  const mint = filter.getByRole('option', { name: 'Mint', exact: true })
+  const areaButton = filter.getByRole('button', { name: /City/ })
+  const cancel = filter.getByRole('button', { name: '取消', exact: true })
+  const root = page.locator('[data-genshin-map]')
+  const readCamera = () => root.evaluate((element) => JSON.parse(element.dataset.mapState!).camera)
+  const camera = { target: [120, 230] as const, zoom: 1 }
+
+  assert.deepEqual(
+    (await nav.getByRole('button').allTextContents()).map((name) => name.trim()),
+    ['过滤', '追踪', '语言', '设置'],
+  )
+  assert.equal(await nav.getByRole('button', { name: '追踪', exact: true }).isDisabled(), true)
+  assert.equal(await filter.isVisible(), false)
+  assert.equal(await locale.isVisible(), false)
+  assert.equal(await settings.isVisible(), false)
+  assert.equal(await filterButton.getAttribute('aria-expanded'), 'false')
+
+  await root.locator(':scope > canvas').focus()
+  await page.keyboard.press('Tab')
+  assert.equal(await filterButton.evaluate((button) => button.matches(':focus-visible')), true)
+  await page.keyboard.press('Enter')
+  await filter.waitFor()
+  assert.equal(await filterButton.getAttribute('aria-expanded'), 'true')
+  assert.equal(await filterButton.getAttribute('aria-controls'), await filter.getAttribute('id'))
+  await search.fill('mint')
+  await mint.click()
+  await waitForState(page, { markerCount: 1, camera })
+
+  for (const width of [831, 832, 831]) {
+    await page.setViewportSize({ width, height: 700 })
+    const navBox = await bounds(nav)
+    const panelBox = await bounds(filter)
+    assert.equal(await nav.count(), 1)
+    if (width === 832) {
+      assert.ok(panelBox.x > navBox.x + navBox.width)
+      assert.equal(panelBox.y, navBox.y)
+    } else {
+      assert.ok(panelBox.y + panelBox.height < navBox.y)
+    }
+    assert.equal(await search.inputValue(), 'mint')
+    assert.equal(await mint.getAttribute('aria-selected'), 'true')
+    await waitForState(page, { markerCount: 1, camera })
+  }
+
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 375, height: 700 },
+  ]) {
+    await page.setViewportSize(viewport)
+    const panelBox = await bounds(filter)
+    assert.ok(panelBox.x >= 0 && panelBox.x + panelBox.width <= viewport.width)
+    for (const control of [...(await nav.getByRole('button').all()), close]) {
+      const { x, y, width, height } = await bounds(control)
+      assert.ok(width >= 44 && height >= 44)
+      assert.ok(x >= 0 && x + width <= viewport.width)
+      assert.ok(y >= 0 && y + height <= viewport.height)
+    }
+    await areaButton.click()
+    await cancel.click()
+    await cancel.waitFor({ state: 'hidden' })
+    assert.equal(await search.inputValue(), 'mint')
+  }
+
+  const visualViewport = { height: 360, offsetTop: 20 }
+  await search.focus()
+  await setVisualViewport(page, visualViewport)
+  for (const control of [nav, close, search, mint]) {
+    const { y, height } = await bounds(control)
+    assert.ok(
+      y >= visualViewport.offsetTop &&
+        y + height <= visualViewport.offsetTop + visualViewport.height,
+    )
+  }
+  await mint.click()
+  await waitForState(page, { markerCount: 0, camera })
+  await mint.click()
+  await waitForState(page, { markerCount: 1, camera })
+
+  await search.fill('')
+  const items = filter.getByRole('listbox', { name: '物品' })
+  await items.hover()
+  const list = await items.elementHandle()
+  await page.mouse.wheel(0, 120)
+  await page.waitForFunction((element) => element.scrollTop > 0, list)
+  await list.dispose()
+  assert.deepEqual(await readCamera(), camera)
+  await search.fill('mint')
+
+  await areaButton.click()
+  await cancel.waitFor()
+  const cancelBox = await bounds(cancel)
+  assert.ok(cancelBox.y + cancelBox.height <= visualViewport.offsetTop + visualViewport.height)
+  await cancel.click()
+  await cancel.waitFor({ state: 'hidden' })
+  await setVisualViewport(page)
+
+  await areaButton.click()
+  await cancel.waitFor()
+  await cancel.focus()
+  await page.keyboard.press('Escape')
+  await cancel.waitFor({ state: 'hidden' })
+  await areaButton.and(page.locator(':focus')).waitFor()
+  await page.keyboard.press('Escape')
+  await filter.waitFor({ state: 'hidden' })
+  await filterButton.and(page.locator(':focus')).waitFor()
+
+  await filterButton.press('Enter')
+  await page.mouse.move(100, 65)
+  await page.mouse.down()
+  await page.mouse.move(190, 95, { steps: 8 })
+  await page.mouse.up()
+  await page.waitForFunction((previous) => {
+    const state = document.querySelector('[data-genshin-map]')?.getAttribute('data-map-state')
+    const camera = state && JSON.parse(state).camera
+    return camera && JSON.stringify(camera) !== JSON.stringify(previous)
+  }, camera)
+  assert.equal(await filter.isVisible(), true)
+  await waitForState(page, { interacting: false })
+  await page.mouse.wheel(0, 160)
+  await page.waitForFunction((previousZoom) => {
+    const state = document.querySelector('[data-genshin-map]')?.getAttribute('data-map-state')
+    return state && JSON.parse(state).camera?.zoom < previousZoom
+  }, camera.zoom)
+  await waitForState(page, { interacting: false })
+  assert.equal(await filter.isVisible(), true)
+
+  const beforePinch = await readCamera()
+  assert.ok(beforePinch)
+  const session = await page.context().newCDPSession(page)
+  await session.send('Input.synthesizePinchGesture', {
+    x: 190,
+    y: 85,
+    scaleFactor: 1.5,
+    gestureSourceType: 'touch',
+  })
+  await session.detach()
+  await page.waitForFunction(
+    (previousZoom) => {
+      const state = document.querySelector('[data-genshin-map]')?.getAttribute('data-map-state')
+      return state && JSON.parse(state).camera?.zoom > previousZoom
+    },
+    beforePinch.zoom,
+    { timeout: 5000 },
+  )
+  assert.equal(await filter.isVisible(), true)
+
+  await localeButton.click()
+  await locale.waitFor()
+  await filter.waitFor({ state: 'hidden' })
+  await localeButton.click()
+  await locale.waitFor({ state: 'hidden' })
+  await filterButton.click()
+  assert.equal(await search.inputValue(), 'mint')
+  await close.click()
+  await filter.waitFor({ state: 'hidden' })
+  await filterButton.and(page.locator(':focus')).waitFor()
+  assert.deepEqual(errors, [])
+})
+
 test('settings persist from the controls and apply on pages without a settings menu', async (t) => {
   const { page, origin, errors } = await openMapPage(t)
   await page.emulateMedia({ colorScheme: 'light' })
-  await page.locator('.collapse-button').click()
-  await page.locator('.sider-button').filter({ hasText: '设置' }).click()
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  const settings = page.getByRole('region', { name: '设置', exact: true })
 
-  const auto = page.getByRole('radio', { name: '跟随系统' })
-  const dark = page.getByRole('radio', { name: '深色' })
+  const auto = settings.getByRole('radio', { name: '跟随系统' })
+  const dark = settings.getByRole('radio', { name: '深色' })
   assert.equal(
-    await page.getByRole('radio', { name: '使用默认值' }).getAttribute('aria-checked'),
+    await settings.getByRole('radio', { name: '使用默认值' }).getAttribute('aria-checked'),
     'true',
   )
   await dark.click()
@@ -106,14 +303,14 @@ test('settings persist from the controls and apply on pages without a settings m
   const previousColor = await page.evaluate(() =>
     getComputedStyle(document.body).getPropertyValue('--brand').trim(),
   )
-  await page.locator('.sider-toolbar-right canvas').click({ position: { x: 90, y: 90 } })
+  await settings.locator('canvas').click({ position: { x: 90, y: 90 } })
   const color = await page.waitForFunction((previous) => {
     const value = getComputedStyle(document.body).getPropertyValue('--brand').trim()
     return value !== previous && value
   }, previousColor)
   const selectedColor = await color.jsonValue()
 
-  await page.locator('.sider-button').filter({ hasText: '语言' }).click()
+  await page.getByRole('button', { name: '语言', exact: true }).click()
   await page.getByRole('option', { name: /en-US/ }).click()
   await page.locator('html[lang="en-US"]').waitFor()
   await page.getByPlaceholder('Search language (name / code)').waitFor()
@@ -134,8 +331,7 @@ test('settings persist from the controls and apply on pages without a settings m
 test('the four debug switches update the map layers independently and persist on reload', async (t) => {
   const { page, errors } = await openMapPage(t, { waitForMarkerData: false })
   const openSettings = async () => {
-    await page.locator('.collapse-button').click()
-    await page.locator('.sider-button').filter({ hasText: '设置' }).click()
+    await page.getByRole('button', { name: '设置', exact: true }).click()
     await page.getByRole('switch', { name: '底图瓦片', disabled: false }).waitFor()
   }
   const switches = ['底图瓦片', '瓦片网格', '瓦片索引', '地图边界'].map((name) =>
@@ -231,8 +427,7 @@ test('tile settings preload one file per tile code and index across areas and re
       ]),
     )
   const openCard = async () => {
-    await page.locator('.collapse-button').click()
-    await page.locator('.sider-button').filter({ hasText: '设置' }).click()
+    await page.getByRole('button', { name: '设置', exact: true }).click()
     await card.waitFor()
   }
 
@@ -337,8 +532,7 @@ test('tile settings show estimated totals and update each level as its cache sca
     }
   })
 
-  await page.locator('.collapse-button').click()
-  await page.locator('.sider-button').filter({ hasText: '设置' }).click()
+  await page.getByRole('button', { name: '设置', exact: true }).click()
   const card = page.getByRole('region', { name: '瓦片资源管理' })
   await card.getByRole('combobox').selectOption('island')
   await page.waitForFunction((gate) => gate.waiting.size === 4, scans)
@@ -378,9 +572,9 @@ test('tile settings show estimated totals and update each level as its cache sca
 
 test('switching areas on the same tile map keeps the current preload running', async (t) => {
   const { page, errors } = await openMapPage(t)
+  await page.setViewportSize({ width: 375, height: 700 })
   await page.route('**/config/system.json', (route) => route.fulfill({ status: 503 }), { times: 1 })
-  await page.locator('.collapse-button').click()
-  await page.locator('.sider-button').filter({ hasText: '设置' }).click()
+  await page.getByRole('button', { name: '设置', exact: true }).click()
   const card = page.getByRole('region', { name: '瓦片资源管理' })
   await card.getByRole('button', { name: '重试加载目录' }).click()
   const coarseTile = '**/tiles_surface/10/0_0.png'
@@ -392,6 +586,43 @@ test('switching areas on the same tile map keeps the current preload running', a
   const preload = card.getByRole('button', { name: '预加载', exact: true })
   const [request] = await Promise.all([page.waitForRequest(coarseTile), preload.click()])
   try {
+    const taskButton = page.getByRole('button', { name: '当前有 1 个任务正在进行' })
+    const tasks = page.getByRole('dialog', { name: '异步任务' })
+    await taskButton.waitFor()
+    await page.setViewportSize({ width: 320, height: 568 })
+    await setVisualViewport(page, { height: 280, offsetTop: 0 })
+    const close = page
+      .getByRole('region', { name: '设置', exact: true })
+      .getByRole('button', { name: '关闭', exact: true })
+    const closeBox = await bounds(close)
+    assert.ok(closeBox.y >= 0 && closeBox.y + closeBox.height <= 280)
+    assert.equal(
+      await close.evaluate((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect()
+        return button.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+      }),
+      true,
+    )
+    await setVisualViewport(page)
+    await page.setViewportSize({ width: 375, height: 700 })
+    await taskButton.click()
+    await tasks
+      .locator('.async-task-item')
+      .filter({ has: page.getByText('预加载瓦片（surface）', { exact: true }) })
+      .getByText(/\d+%/)
+      .waitFor()
+    const triggerBox = await bounds(taskButton)
+    const taskBox = await bounds(tasks)
+    const nav = page.getByRole('navigation', { name: '地图菜单' })
+    assert.ok(triggerBox.y < 100)
+    assert.ok(taskBox.y >= triggerBox.y + triggerBox.height)
+    assert.ok(taskBox.y + taskBox.height < (await bounds(nav)).y)
+    await nav.getByRole('button', { name: '语言', exact: true }).click()
+    await page.getByRole('region', { name: '语言', exact: true }).waitFor()
+    await tasks.waitFor({ state: 'hidden' })
+    await nav.getByRole('button', { name: '设置', exact: true }).click()
+    await page.getByRole('switch', { name: '地图边界', exact: true }).click()
+
     await page.evaluate(
       async (path) => {
         const entry = '/src/router/index.ts'

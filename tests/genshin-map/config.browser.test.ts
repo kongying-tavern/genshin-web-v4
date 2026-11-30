@@ -45,8 +45,7 @@ test('tile catalog restores from IndexedDB and invalidates when either configura
   })
   const card = page.getByRole('region', { name: '瓦片资源管理' })
   const openCard = async () => {
-    await page.locator('.collapse-button').click()
-    await page.locator('.sider-button').filter({ hasText: '设置' }).click()
+    await page.getByRole('button', { name: '设置', exact: true }).click()
     await card.getByRole('combobox').selectOption('island')
   }
   const waitForTotal = (n: number) =>

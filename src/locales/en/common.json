@@ -2,5 +2,8 @@
   "filter": "Filter",
   "locale": "Locale",
   "setting": "Settings",
-  "track": "Track"
+  "track": "Track",
+  "map.menu": "Map menu",
+  "close": "Close",
+  "loading": "Loading…"
 }

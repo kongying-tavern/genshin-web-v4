@@ -82,7 +82,12 @@ function onAction() {
     // 目录请求的错误由 catalogError 呈现。
     return reload().catch(() => {})
   }
-  return running.value ? cancel() : preload()
+  if (running.value) return cancel()
+  return preload({
+    title: t('sider.tiles.preloadTask', { code: selectedCode.value }),
+    writeFailed: t('sider.tiles.writeFailed'),
+    loadFailed: (count) => t('sider.tiles.failed', { count: numbers.value.format(count) }),
+  })
 }
 </script>
 

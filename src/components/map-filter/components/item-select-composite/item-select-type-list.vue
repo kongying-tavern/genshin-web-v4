@@ -18,16 +18,16 @@ const emit = defineEmits<{
 
 <template>
   <ScrollAreaRoot
-    class="w-40 shrink-0 overflow-hidden [--scrollbar-size:0.5rem] border-r border-[--gl-1]"
+    class="min-w-0 max-w-36 flex-[0_1_40%] overflow-hidden border-r border-[--gl-1] [--scrollbar-size:0.5rem]"
   >
-    <ScrollAreaViewport class="w-full h-full">
+    <ScrollAreaViewport class="h-full w-full overscroll-contain">
       <IconSelectItem
         :item="{ id: -1, name: '已选物品' }"
         :selected="selectedTypeIndex === -1"
         @click="emit('select', -1)"
       >
         <template #icon>
-          <RegularCheckList class="size-6 p-1" />
+          <RegularCheckList class="size-5 shrink-0 p-0.5" />
         </template>
         <template v-if="getTypeSelectedCount(-1) > 0" #suffix>
           <span
@@ -43,7 +43,7 @@ const emit = defineEmits<{
         @click="emit('select', -2)"
       >
         <template #icon>
-          <RegularBulletedList class="size-6 p-1" />
+          <RegularBulletedList class="size-5 shrink-0 p-0.5" />
         </template>
         <template v-if="getTypeSelectedCount(-2) > 0" #suffix>
           <span

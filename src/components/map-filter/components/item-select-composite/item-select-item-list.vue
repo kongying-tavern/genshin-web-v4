@@ -16,8 +16,11 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <ListboxRoot class="flex-1 overflow-hidden" style="scrollbar-width: thin">
-    <ListboxContent class="h-full overflow-y-auto" style="scrollbar-width: thin">
+  <ListboxRoot :model-value="selectedIds" multiple class="min-w-0 flex-1 overflow-hidden">
+    <ListboxContent
+      aria-label="物品"
+      class="h-full overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:thin]"
+    >
       <template v-if="loading">
         <div v-for="i in 8" :key="i" class="h-10 flex items-center gap-2 px-3">
           <div class="size-6 rounded-full animate-pulse bg-[--gl-2]" />
@@ -41,7 +44,7 @@ const emit = defineEmits<{
         <template #default="{ option }">
           <ListboxItem
             :value="option.id!"
-            class="w-full"
+            class="w-full focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[--color-brand-5]"
             @select.prevent="() => emit('toggle', option.id!)"
           >
             <IconSelectItem :item="option" :selected="selectedIds.includes(option.id!)" />

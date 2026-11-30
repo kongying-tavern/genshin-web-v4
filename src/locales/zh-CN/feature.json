@@ -25,6 +25,7 @@
   "sider.tiles.basemapStorage": "底图总占用",
   "sider.tiles.cached": "已缓存 {loaded} / {total} 张",
   "sider.tiles.preload": "预加载",
+  "sider.tiles.preloadTask": "预加载瓦片（{code}）",
   "sider.tiles.cancel": "取消预加载",
   "sider.tiles.retry": "重试失败瓦片",
   "sider.tiles.retryPreload": "重试预加载",

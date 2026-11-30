@@ -19,7 +19,7 @@ const params = useUrlSearchParams<{
     <div class="relative flex-1 bg-light">
       <MapFilter
         v-model:area-code="params.selectedAreaCode"
-        class="absolute left-8 top-8"
+        class="filter-demo"
         style="color-scheme: light"
       />
     </div>
@@ -28,9 +28,22 @@ const params = useUrlSearchParams<{
     <div class="relative flex-1 bg-dark">
       <MapFilter
         v-model:area-code="params.selectedAreaCode"
-        class="absolute left-8 top-8"
+        class="filter-demo"
         style="color-scheme: dark"
       />
     </div>
   </div>
 </template>
+
+<style scoped>
+.filter-demo {
+  position: absolute;
+  inset: 2rem auto auto 2rem;
+  inline-size: min(24rem, calc(100% - 4rem));
+  block-size: min(30rem, calc(100% - 4rem));
+  padding: 0.25rem;
+  border-radius: 0.75rem;
+  background: var(--gl-0);
+  box-shadow: 0 0 0.5rem var(--gl-3);
+}
+</style>

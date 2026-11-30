@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useEventListener } from '@vueuse/core'
 import { getTile, isKnownMissingTile } from '@/api/services/assets/tile-resource'
 import { useFilterStore, useIconStore, useSettingStore } from '@/stores'
 import { ICON_STATE } from '@/stores/icon'
@@ -28,7 +29,29 @@ const settings = useSettingStore()
 const root = useTemplateRef('root')
 const canvas = useTemplateRef('canvas')
 
+// The soft keyboard can resize or pan the visual viewport without resizing the map.
+const viewport = window.visualViewport
+function updateMenuViewport() {
+  const element = root.value
+  if (!element || !viewport || viewport.scale !== 1) return
+
+  const { top, bottom } = element.getBoundingClientRect()
+  const topInset = Math.max(0, viewport.offsetTop - top)
+  const bottomInset = Math.max(0, bottom - viewport.offsetTop - viewport.height)
+  element.style.setProperty('--map-viewport-top', `${topInset}px`)
+  element.style.setProperty('--map-viewport-bottom', `${bottomInset}px`)
+  if (topInset + bottomInset > 1) {
+    element.style.setProperty('--map-menu-panel-limit', '100%')
+  } else {
+    element.style.removeProperty('--map-menu-panel-limit')
+  }
+}
+
+useEventListener(viewport, ['resize', 'scroll'], updateMenuViewport)
+useEventListener(window, 'resize', updateMenuViewport)
+
 onMounted(() => {
+  updateMenuViewport()
   const map = createGenshinMap({
     root: root.value!,
     canvas: canvas.value!,
@@ -65,7 +88,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div ref="root" class="fixed w-100dvw h-100dvh overflow-hidden bg-black truncate">
+  <div ref="root" class="map-root fixed inset-0 w-100dvw h-100dvh overflow-hidden bg-black">
     <canvas ref="canvas" />
     <SiderToolbar>
       <template #filter>
@@ -80,3 +103,9 @@ onMounted(() => {
     </SiderToolbar>
   </div>
 </template>
+
+<style scoped>
+.map-root {
+  container: genshin-map / inline-size;
+}
+</style>

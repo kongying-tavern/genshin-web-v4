@@ -2,5 +2,8 @@
   "filter": "过滤",
   "locale": "语言",
   "setting": "设置",
-  "track": "追踪"
+  "track": "追踪",
+  "map.menu": "地图菜单",
+  "close": "关闭",
+  "loading": "正在加载…"
 }
