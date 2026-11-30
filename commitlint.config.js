@@ -9,28 +9,28 @@ const srcDirs = fs
   .readdirSync(path.resolve(__dirname, 'src'))
   .filter((dir) => fs.statSync(path.resolve(__dirname, 'src', dir)).isDirectory())
 
+// 类型与默认 Gitmoji 见 docs/conventions/git-commit-message.md。
+const commitTypes = [
+  { value: 'feat', name: '✨ feat:       新增功能', emoji: ':sparkles:' },
+  { value: 'fix', name: '🐛 fix:        修复缺陷', emoji: ':bug:' },
+  { value: 'docs', name: '📝 docs:       文档更新', emoji: ':memo:' },
+  { value: 'style', name: '🎨 style:      代码排版', emoji: ':art:' },
+  { value: 'refactor', name: '♻️  refactor:   代码重构', emoji: ':recycle:' },
+  { value: 'perf', name: '⚡️ perf:       性能提升', emoji: ':zap:' },
+  { value: 'test', name: '✅ test:       测试相关', emoji: ':white_check_mark:' },
+  { value: 'build', name: '🔨 build:      构建相关', emoji: ':hammer:' },
+  { value: 'ci', name: '👷 ci:         持续集成', emoji: ':construction_worker:' },
+  { value: 'revert', name: '⏪️ revert:     回退提交', emoji: ':rewind:' },
+  { value: 'chore', name: '🔧 chore:      仓库维护', emoji: ':wrench:' },
+  { value: 'deps', name: '📦️ deps:       依赖管理', emoji: ':package:' },
+  { value: 'init', name: '🎉 init:       项目初始化', emoji: ':tada:' },
+]
+
 export default defineConfig({
   /** @see https://commitlint.js.org/reference/rules.html */
   rules: {
-    /**
-     * type[scope]: [function] description
-     *
-     * ^^^^^^^^^^^^^^ empty line.
-     * - Something here
-     */
     'body-leading-blank': [1, 'always'],
-    /**
-     * type[scope]: [function] description
-     *
-     * - something here
-     *
-     * ^^^^^^^^^^^^^^
-     */
     'footer-leading-blank': [1, 'always'],
-    /**
-     * type[scope]: [function] description [No more than 72 characters]
-     *      ^^^^^
-     */
     'header-max-length': [2, 'always', 72],
     'scope-case': [2, 'always', 'lower-case'],
     'subject-case': [1, 'never', ['sentence-case', 'start-case', 'pascal-case', 'upper-case']],
@@ -38,30 +38,7 @@ export default defineConfig({
     'subject-full-stop': [2, 'never', '.'],
     'type-case': [2, 'always', 'lower-case'],
     'type-empty': [2, 'never'],
-    /**
-     * type[scope]: [function] description
-     * ^^^^
-     * 与当前配置中的 `prompt.types[number].value` 的值对应
-     */
-    'type-enum': [
-      2,
-      'always',
-      [
-        'feat',
-        'fix',
-        'docs',
-        'style',
-        'refactor',
-        'perf',
-        'test',
-        'build',
-        'ci',
-        'revert',
-        'chore',
-        'deps',
-        'init',
-      ],
-    ],
+    'type-enum': [2, 'always', commitTypes.map(({ value }) => value)],
   },
 
   prompt: {
@@ -77,21 +54,7 @@ export default defineConfig({
       footer: '列举关联issue (可选) 例如: #31, #I3244 :\n',
       confirmCommit: '是否提交或修改commit ?',
     },
-    types: [
-      { value: 'feat', name: '✨ feat:       新增功能', emoji: ':sparkles:' },
-      { value: 'fix', name: '🐛 fix:        修复缺陷', emoji: ':bug:' },
-      { value: 'docs', name: '📝 docs:       文档更新', emoji: ':memo:' },
-      { value: 'style', name: '💄 style:      代码格式', emoji: ':lipstick:' },
-      { value: 'refactor', name: '♻️  refactor:   代码重构', emoji: ':recycle:' },
-      { value: 'perf', name: '⚡️ perf:       性能提升', emoji: ':zap:' },
-      { value: 'test', name: '✅ test:       测试相关', emoji: ':white_check_mark:' },
-      { value: 'build', name: '💚 build:      构建相关', emoji: ':green_heart:' },
-      { value: 'ci', name: '🚀 ci:         持续集成', emoji: ':rocket:' },
-      { value: 'revert', name: '⏪️ revert:     回退代码', emoji: ':rewind:' },
-      { value: 'chore', name: '🔥 chore:      其他修改', emoji: ':fire:' },
-      { value: 'deps', name: '📦️ deps:       依赖更新', emoji: ':package:' },
-      { value: 'init', name: '🎉 init:       创世提交', emoji: ':tada:' },
-    ],
+    types: commitTypes,
     scopes: srcDirs,
     useEmoji: true,
     emojiAlign: 'center',
