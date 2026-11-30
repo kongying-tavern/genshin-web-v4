@@ -26,8 +26,10 @@
   },
   "globals": {},
   "ignorePatterns": [
-    "./src/api/**/apiDefinitions.ts",
-    "./src/api/**/createApis.ts",
-    "./src/api/**/globals.d.ts"
+    "src/api/services/main/apiDefinitions.ts",
+    "src/api/services/main/createApis.ts",
+    "src/api/services/main/globals.d.ts",
+    "src/protobuf/index.d.ts",
+    "src/protobuf/index.mjs"
   ]
 }
