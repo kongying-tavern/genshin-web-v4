@@ -4,8 +4,8 @@ import { defineStore } from 'pinia'
 import { acceptHMRUpdate } from 'pinia'
 import Api from '@/api'
 import type { IconVo } from '@/api/services/main/globals'
-import markerContainerIconUrl from '@/assets/marker-container.png?url'
-import markerOverlayPinIconUrl from '@/assets/marker-overlay-pin.png?url'
+import markerContainerIconUrl from '@/assets/marker-container.png?no-inline'
+import markerOverlayPinIconUrl from '@/assets/marker-overlay-pin.png?no-inline'
 import { db } from '@/database'
 import { invokeWorker } from '@/utils/worker'
 import type { RenderRequest, RenderResult, IconMapping } from './render.worker'
@@ -51,9 +51,6 @@ const render = async (
   iconList: IconVo[],
   onProgress?: (value: number, message?: string) => void,
 ) => {
-  if (!worker) {
-    worker = new RenderWorker({ name: 'markerTextureRender' })
-  }
   const sendList: { id: number; url: string }[] = []
   const { length } = iconList
   for (let i = 0; i < length; i++) {
@@ -74,7 +71,7 @@ const render = async (
   } catch {}
 
   const res = await invokeWorker<RenderRequest, RenderResult>(
-    worker,
+    (worker ??= new RenderWorker({ name: 'markerTextureRender' })),
     {
       data: sendList,
       state: ICON_STATE,
@@ -126,27 +123,34 @@ export const useIconStore = defineStore('icon', () => {
 
   const textureUrl = useObjectUrl(texture)
 
-  const runRender = async () => {
-    rendering.value = true
-    progressValue.value = 0
-    progressMessage.value = '开始渲染'
-    try {
-      const res = await render(toRaw(iconList.value), (value, message) => {
-        progressValue.value = value
-        if (message) progressMessage.value = message
-      })
-      texture.value = res.texture
-      mapping.value = res.mapping
-    } finally {
-      rendering.value = false
-    }
-  }
-
   // 图标列表变化时自动触发渲染
   watch(
     () => toRaw(iconList.value),
-    () => {
-      runRender()
+    async (icons, _, onCleanup) => {
+      let current = true
+      onCleanup(() => {
+        current = false
+      })
+      rendering.value = true
+      progressValue.value = 0
+      progressMessage.value = '开始渲染'
+      try {
+        const res = await render(icons, (value, message) => {
+          if (!current) return
+          progressValue.value = value
+          if (message) progressMessage.value = message
+        })
+        if (!current) return
+        texture.value = res.texture
+        mapping.value = res.mapping
+      } catch (error) {
+        if (current) {
+          progressMessage.value = '图标纹理渲染失败'
+          console.warn(progressMessage.value, error)
+        }
+      } finally {
+        if (current) rendering.value = false
+      }
     },
   )
 

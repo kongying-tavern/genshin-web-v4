@@ -23,42 +23,27 @@ const withCacheLock = <T>(
   dir: FileSystemDirectoryHandle,
   filename: string,
   callback: () => Promise<T>,
-) => navigator.locks.request(getLockName(dir, filename), callback)
+) => navigator.locks?.request(getLockName(dir, filename), callback) ?? callback()
 
-const writeCache = async (dir: FileSystemDirectoryHandle, filename: string, data: Blob) => {
-  await withCacheLock(dir, filename, async () => {
-    try {
-      const handle = await dir.getFileHandle(filename, { create: true })
-      const stream = await handle.createWritable()
-      await stream.write(data).catch(() => stream.abort())
-      await stream.close()
-    } catch (error) {
-      console.error('[writeCache] 写入失败:', error)
-    }
-  })
+const readCache = async (dir: FileSystemDirectoryHandle, filename: string) => {
+  try {
+    const file = await (await dir.getFileHandle(filename)).getFile()
+    return file.size > 0 ? file : null
+  } catch {
+    return null
+  }
 }
 
-const writeCacheSync = async (dir: FileSystemDirectoryHandle, filename: string, data: Blob) => {
-  await withCacheLock(dir, filename, async () => {
-    let accessHandle: FileSystemSyncAccessHandle
-    try {
+const writeCache = async (dir: FileSystemDirectoryHandle, filename: string, data: Blob) => {
+  try {
+    await withCacheLock(dir, filename, async () => {
+      if (await readCache(dir, filename)) return
       const handle = await dir.getFileHandle(filename, { create: true })
-      accessHandle = await handle.createSyncAccessHandle()
-    } catch (error) {
-      console.error(`[writeCacheSync] 获取句柄失败 ("${dir.name}/${filename}")`, error)
-      return
-    }
-
-    try {
-      const buffer = await data.arrayBuffer()
-      accessHandle.write(buffer)
-      accessHandle.flush()
-    } catch (error) {
-      console.error('[writeCacheSync] 写入失败:', error)
-    } finally {
-      accessHandle.close()
-    }
-  })
+      await data.stream().pipeTo(await handle.createWritable())
+    })
+  } catch (error) {
+    console.error('[writeCache] 写入失败:', error)
+  }
 }
 
 /** 缓存优先的资源请求 */
@@ -72,17 +57,18 @@ export const getCacheableAsset = async (
   const { path, filename } = getUrlMeta(url)
   const errorFilename = `${filename}__error__.txt`
   const dir = await openDir(path)
-  const cache = await dir.getFileHandle(filename).catch(() => null)
+  const cache = await withCacheLock(dir, filename, () => readCache(dir, filename))
+  signal?.throwIfAborted()
   if (cache) {
-    return cache.getFile()
+    return cache
   }
 
   // 检测错误缓存
   if (cacheError) {
-    const errorCache = await dir.getFileHandle(errorFilename).catch(() => null)
+    const errorCache = await withCacheLock(dir, errorFilename, () => readCache(dir, errorFilename))
+    signal?.throwIfAborted()
     if (errorCache) {
-      const file = await errorCache.getFile()
-      const message = await file.text()
+      const message = await errorCache.text()
       throw new Error(message)
     }
   }
@@ -100,8 +86,7 @@ export const getCacheableAsset = async (
     if (cacheError && !signal?.aborted) {
       const message = error instanceof Error ? error.message : String(error)
       const errorBlob = new Blob([message], { type: 'text/plain' })
-      if (globalThis.document) writeCache(dir, errorFilename, errorBlob)
-      else writeCacheSync(dir, errorFilename, errorBlob)
+      void writeCache(dir, errorFilename, errorBlob)
     }
     throw error
   }
@@ -110,8 +95,7 @@ export const getCacheableAsset = async (
     const message = res.statusText || '请求失败'
     if (cacheError) {
       const errorBlob = new Blob([message], { type: 'text/plain' })
-      if (globalThis.document) writeCache(dir, errorFilename, errorBlob)
-      else writeCacheSync(dir, errorFilename, errorBlob)
+      void writeCache(dir, errorFilename, errorBlob)
     }
     throw new Error(message)
   }
@@ -120,8 +104,7 @@ export const getCacheableAsset = async (
   signal?.throwIfAborted()
 
   // 不需要等待缓存写入
-  if (globalThis.document) writeCache(dir, filename, blob)
-  else writeCacheSync(dir, filename, blob)
+  void writeCache(dir, filename, blob)
 
   return blob
 }

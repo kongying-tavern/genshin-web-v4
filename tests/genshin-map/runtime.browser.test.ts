@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Page } from 'playwright'
 import sharp from 'sharp'
+import type { RenderRequest, RenderResult } from '../../src/stores/icon/render.worker'
 import { openMapBrowser } from './browser'
 import type {} from './runtime-fixture'
 
@@ -111,3 +112,84 @@ test('real Deck renders tiles, replaces placeholders, picks markers and disposes
   assert.ok(!disposed.ok && disposed.error.code === 'disposed')
   assert.equal(await page.locator('[data-genshin-map], [data-map-state]').count(), 0)
 })
+
+test(
+  'the icon worker preserves atlas layout and pixels when WebGPU is unavailable',
+  { timeout: 30_000 },
+  async (t) => {
+    const png = await sharp({
+      create: { width: 4, height: 2, channels: 4, background: '#224466' },
+    })
+      .png()
+      .toBuffer()
+    const { page, origin } = await openMapBrowser(t, (request, response) => {
+      if (request.url === '/') {
+        response
+          .writeHead(200, { 'Content-Type': 'text/html' })
+          .end('<link rel="icon" href="data:,">')
+      } else if (request.url === '/no-webgpu.js') {
+        response.writeHead(200, { 'Content-Type': 'text/javascript' }).end(`
+        Object.defineProperty(navigator, 'gpu', { value: undefined });
+        await import('/src/stores/icon/render.worker.ts');
+        postMessage('ready');
+      `)
+      } else if (request.url === '/icon.png') {
+        response.writeHead(200, { 'Content-Type': 'image/png' }).end(png)
+      } else {
+        response.writeHead(404).end()
+      }
+    })
+    await page.goto(`${origin}/__map-test/`)
+    const atlas = await page.evaluate(async (invokeModule) => {
+      const { invokeWorker } = (await import(
+        invokeModule
+      )) as typeof import('../../src/utils/worker')
+      const worker = new Worker('/__map-test/no-webgpu.js', { type: 'module' })
+      try {
+        await new Promise<void>((resolve, reject) => {
+          worker.addEventListener('message', () => resolve(), { once: true })
+          worker.addEventListener('error', (event) => reject(new Error(event.message)), {
+            once: true,
+          })
+        })
+        const icon = `${location.origin}/__map-test/icon.png`
+        const { texture, mapping } = await invokeWorker<RenderRequest, RenderResult>(
+          worker,
+          {
+            data: [
+              { id: 1, url: icon },
+              { id: 2, url: `${location.origin}/__map-test/missing.png` },
+            ],
+            state: [{ key: 'default', url: icon }],
+            render: { size: 8 },
+          },
+          { timeout: 10_000 },
+        )
+        const bitmap = await createImageBitmap(texture)
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+        const context = canvas.getContext('2d')!
+        context.drawImage(bitmap, 0, 0)
+        bitmap.close()
+        return {
+          size: [canvas.width, canvas.height],
+          mapping,
+          pixels: [
+            [12, 4],
+            [4, 13],
+            [4, 9],
+          ].map(([x, y]) => [...context.getImageData(x, y, 1, 1).data]),
+        }
+      } finally {
+        worker.terminate()
+      }
+    }, '/src/utils/worker.ts')
+    assert.deepEqual(atlas.size, [17, 17])
+    assert.deepEqual(atlas.mapping[1], { x: 0, y: 9, width: 8, height: 8, anchorX: 4, anchorY: 4 })
+    assert.deepEqual(atlas.mapping[2], atlas.mapping[-1])
+    assert.deepEqual(atlas.pixels, [
+      [34, 68, 102, 255],
+      [34, 68, 102, 255],
+      [0, 0, 0, 0],
+    ])
+  },
+)

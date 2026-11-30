@@ -1,6 +1,6 @@
 import type { IconLayerProps } from '@deck.gl/layers'
 import { getCacheableAsset } from '@/api/services/assets/apiDefinitions'
-import unknownIconUrl from '@/assets/unknown.png?url'
+import unknownIconUrl from '@/assets/unknown.png?no-inline'
 import { createAsyncConcurrencyFactory } from '@/utils/common'
 import { handleRequest } from '@/utils/worker'
 import shaderCode from './render.wgsl?raw'
@@ -9,6 +9,7 @@ const CONCURRENCY_LIMIT = 100
 const DEFAULT_SIZE = 64
 const DEFAULT_GAP = 1
 const DEFAULT_BACKGROUND: Color = [0, 0, 0, 0]
+const DEFAULT_MAX_TEXTURE_SIZE = 8192
 
 export type IconMapping = Exclude<Required<IconLayerProps>['iconMapping'], string>
 type Color = [R: number, G: number, B: number, A: number]
@@ -25,6 +26,21 @@ interface RenderOptions {
 interface Layout {
   cols: number
   rows: number
+}
+
+interface AtlasSprite {
+  bitmap: ImageBitmap
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+interface Atlas {
+  width: number
+  height: number
+  background: Color
+  sprites: AtlasSprite[]
 }
 
 export interface RenderResult {
@@ -48,32 +64,26 @@ export interface RenderRequest {
 /** 请求去重 */
 const inflightRequests = new Map<string, Promise<ImageBitmap>>()
 
-/** fallback 缓存 */
-let fallbackBmp: ImageBitmap | null = null
+let fallbackPromise: Promise<ImageBitmap> | undefined
 
 /** GPUDevice 单例（跨请求复用） */
-let devicePromise: Promise<GPUDevice> | null = null
+let devicePromise: Promise<GPUDevice | null> | null = null
 
 // ==============================   functions   ==============================
-const ensureFallback = async () => {
-  if (fallbackBmp) return fallbackBmp
-  const cache = inflightRequests.get(unknownIconUrl)
-  if (cache) {
-    const bmp = await cache
-    return bmp
-  }
-  const promise = getCacheableAsset(unknownIconUrl).then((blob) => createImageBitmap(blob))
-  inflightRequests.set(unknownIconUrl, promise)
-  const bmp = await promise
-  return bmp
-}
+const ensureFallback = () =>
+  (fallbackPromise ??= getCacheableAsset(unknownIconUrl)
+    .then((blob) => createImageBitmap(blob))
+    .catch((error) => {
+      fallbackPromise = undefined
+      throw error
+    }))
 
 const ensureDevice = async () => {
   if (devicePromise) return devicePromise
-  if (!navigator.gpu) throw new Error('不支持 WebGPU')
+  if (!navigator.gpu) return null
   devicePromise = (async () => {
     const adapter = await navigator.gpu.requestAdapter()
-    if (!adapter) throw new Error('无法获取 GPU 适配器')
+    if (!adapter || adapter.info?.isFallbackAdapter) return null
     const device = await adapter.requestDevice()
     // 设备丢失时重置单例，允许下次重新创建
     device.lost.then(() => {
@@ -101,7 +111,7 @@ const calculateLayout = ({
   stateCount: number
 }): Layout => {
   const pitch = size + gap
-  const maxCols = Math.max(1, Math.floor(maxTextureSize / pitch))
+  const maxCells = Math.floor((maxTextureSize + gap) / pitch)
 
   // 从 icon 总数计算的列数：预留 1 行状态后，使整体纹理尽可能接近正方形
   // 目标 cols ≈ iconRows + 1 且 cols * (cols - 1) >= iconCount
@@ -110,13 +120,174 @@ const calculateLayout = ({
   const stateCols = 1 + stateCount
 
   // 取二者最大值，且不超过纹理尺寸限制
-  const cols = Math.min(Math.max(iconCols, stateCols), maxCols)
+  const cols = Math.min(Math.max(iconCols, stateCols), maxCells)
 
   // 行数：预留 1 行状态行 + icon 所需行数
   const iconRows = Math.ceil(iconCount / cols)
   const rows = iconRows + 1
+  if (stateCols > cols || rows > maxCells) throw new Error('图标数量超出纹理尺寸限制')
 
   return { cols, rows }
+}
+
+function fitSprite(bitmap: ImageBitmap, size: number, cellX: number, cellY: number): AtlasSprite {
+  const scale = Math.min(size / bitmap.width, size / bitmap.height)
+  const width = bitmap.width * scale
+  const height = bitmap.height * scale
+  return { bitmap, x: cellX + (size - width) / 2, y: cellY + (size - height) / 2, width, height }
+}
+
+function renderCanvasAtlas({ width, height, background, sprites }: Atlas) {
+  const canvas = new OffscreenCanvas(width, height)
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('无法创建图标纹理的 Canvas 2D 上下文')
+
+  const [r, g, b, a] = background
+  if (a > 0) {
+    context.fillStyle = `rgb(${r} ${g} ${b} / ${a / 255})`
+    context.fillRect(0, 0, width, height)
+  }
+  for (const sprite of sprites) {
+    context.drawImage(sprite.bitmap, sprite.x, sprite.y, sprite.width, sprite.height)
+  }
+  return canvas.convertToBlob({ type: 'image/png' })
+}
+
+async function renderWebGPUAtlas(
+  device: GPUDevice,
+  { width, height, background, sprites }: Atlas,
+  progress: (value: number, message: string) => void,
+) {
+  progress(82, '初始化 GPU 画布与管线')
+  const canvas = new OffscreenCanvas(width, height)
+  const context = canvas.getContext('webgpu')
+  if (!context) throw new Error('不支持 WebGPU 画布上下文')
+
+  const textures: GPUTexture[] = []
+  let uvBuffer: GPUBuffer | undefined
+  let posBuffer: GPUBuffer | undefined
+  try {
+    let validationError: GPUError | null
+    device.pushErrorScope('validation')
+    try {
+      const format = navigator.gpu.getPreferredCanvasFormat()
+      context.configure({ device, format, alphaMode: 'premultiplied' })
+
+      const shaderModule = device.createShaderModule({ code: shaderCode })
+      const pipeline = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: {
+          module: shaderModule,
+          entryPoint: 'vs_main',
+          buffers: [
+            {
+              arrayStride: 2 * 4,
+              attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }],
+            },
+            {
+              arrayStride: 2 * 4,
+              attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x2' }],
+            },
+          ],
+        },
+        fragment: {
+          module: shaderModule,
+          entryPoint: 'fs_main',
+          targets: [
+            {
+              format,
+              blend: {
+                color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
+                alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+              },
+            },
+          ],
+        },
+        primitive: { topology: 'triangle-list' },
+      })
+
+      const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' })
+      const uvs = new Float32Array([0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1])
+      uvBuffer = device.createBuffer({
+        size: uvs.byteLength,
+        usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+      })
+      device.queue.writeBuffer(uvBuffer, 0, uvs)
+
+      progress(86, '构建图标顶点数据')
+      const positions = new Float32Array(sprites.length * 12)
+      for (const [i, sprite] of sprites.entries()) {
+        const x0 = (sprite.x / width) * 2 - 1
+        const x1 = ((sprite.x + sprite.width) / width) * 2 - 1
+        const y0 = 1 - (sprite.y / height) * 2
+        const y1 = 1 - ((sprite.y + sprite.height) / height) * 2
+        positions.set([x0, y0, x1, y0, x0, y1, x0, y1, x1, y0, x1, y1], i * 12)
+      }
+      posBuffer = device.createBuffer({
+        size: positions.byteLength,
+        usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+      })
+      device.queue.writeBuffer(posBuffer, 0, positions)
+
+      progress(90, '上传纹理数据')
+      const bindGroupLayout = pipeline.getBindGroupLayout(0)
+      const bindGroups = sprites.map(({ bitmap }) => {
+        const size: GPUExtent3D = [bitmap.width, bitmap.height, 1]
+        const texture = device.createTexture({
+          size,
+          format: 'rgba8unorm',
+          usage:
+            GPUTextureUsage.TEXTURE_BINDING |
+            GPUTextureUsage.COPY_DST |
+            GPUTextureUsage.RENDER_ATTACHMENT,
+        })
+        textures.push(texture)
+        device.queue.copyExternalImageToTexture({ source: bitmap }, { texture }, size)
+        return device.createBindGroup({
+          layout: bindGroupLayout,
+          entries: [
+            { binding: 0, resource: sampler },
+            { binding: 1, resource: texture.createView() },
+          ],
+        })
+      })
+
+      progress(94, '提交 GPU 渲染指令')
+      const encoder = device.createCommandEncoder()
+      const [r, g, b, a] = background
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [
+          {
+            view: context.getCurrentTexture().createView(),
+            clearValue: { r: r / 255, g: g / 255, b: b / 255, a: a / 255 },
+            loadOp: 'clear',
+            storeOp: 'store',
+          },
+        ],
+      })
+      pass.setPipeline(pipeline)
+      pass.setVertexBuffer(1, uvBuffer)
+      for (const [i, bindGroup] of bindGroups.entries()) {
+        pass.setVertexBuffer(0, posBuffer, i * uvs.byteLength, uvs.byteLength)
+        pass.setBindGroup(0, bindGroup)
+        pass.draw(6, 1, 0, 0)
+      }
+      pass.end()
+      device.queue.submit([encoder.finish()])
+    } finally {
+      validationError = await device.popErrorScope()
+    }
+    if (validationError) throw new Error(validationError.message)
+
+    progress(97, '等待 GPU 渲染完成')
+    await device.queue.onSubmittedWorkDone()
+    return await canvas.convertToBlob({ type: 'image/png' })
+  } finally {
+    context.unconfigure()
+    for (const texture of textures) texture.destroy()
+    posBuffer?.destroy()
+    uvBuffer?.destroy()
+  }
 }
 
 // ==============================     core     ==============================
@@ -127,11 +298,8 @@ handleRequest<RenderRequest, RenderResult>(
     // 校验 fallback 资源
     const fallbackImageBitmap = await ensureFallback()
 
-    // 初始化 WebGPU 设备
-    const device = await ensureDevice()
-
-    // 检测 WebGPU 参数
-    const maxTextureSize = device.limits.maxTextureDimension2D
+    const device = await ensureDevice().catch(() => null)
+    const maxTextureSize = device?.limits.maxTextureDimension2D ?? DEFAULT_MAX_TEXTURE_SIZE
 
     // 初始化 mapping
     const { size = DEFAULT_SIZE, gap = DEFAULT_GAP, background = DEFAULT_BACKGROUND } = render ?? {}
@@ -203,11 +371,6 @@ handleRequest<RenderRequest, RenderResult>(
       return Promise.all(tasks)
     })()
 
-    // 每个主图标使用的 bitmap（失败时降级为 fallback）
-    const bitmaps: ImageBitmap[] = settled.map((r) =>
-      r.status === 'fulfilled' ? r.value : fallbackImageBitmap,
-    )
-
     // 下载 state 图标
     const stateSettled = await (async () => {
       if (!state || state.length === 0) {
@@ -239,25 +402,30 @@ handleRequest<RenderRequest, RenderResult>(
       return Promise.all(tasks)
     })()
 
-    // 每个 state 图标使用的 bitmap（失败时降级为 fallback）
-    const stateBitmaps: ImageBitmap[] = stateSettled.map((r) =>
-      r.status === 'fulfilled' ? r.value : fallbackImageBitmap,
-    )
-
     // 构建 mapping：第 0 行预留（fallback + 状态），图标从第 1 行开始铺开
     const pitch = size + gap
+    const sprites = [fitSprite(fallbackImageBitmap, size, 0, 0)]
+    for (const [i, result] of stateSettled.entries()) {
+      if (result.status === 'fulfilled') {
+        sprites.push(fitSprite(result.value, size, (i + 1) * pitch, 0))
+      }
+    }
     for (let i = 0; i < data.length; i++) {
       const { id } = data[i]
-      if (settled[i].status !== 'fulfilled') {
+      const result = settled[i]
+      if (result.status !== 'fulfilled') {
         // 请求失败：mapping 指向第一行的 fallback 区域
         mapping[id] = fallbackMapping
         continue
       }
       const col = i % layout.cols
       const row = 1 + Math.floor(i / layout.cols)
+      const x = col * pitch
+      const y = row * pitch
+      sprites.push(fitSprite(result.value, size, x, y))
       mapping[id] = {
-        x: col * pitch,
-        y: row * pitch,
+        x,
+        y,
         width: size,
         height: size,
         anchorX: size / 2,
@@ -265,208 +433,27 @@ handleRequest<RenderRequest, RenderResult>(
       }
     }
 
-    // ============================== WebGPU 精灵矩阵图渲染 ==============================
-    progress(82, '初始化 GPU 画布与管线')
-    const atlasWidth = Math.max(1, layout.cols * pitch - gap)
-    const atlasHeight = Math.max(1, layout.rows * pitch - gap)
-    const canvas = new OffscreenCanvas(atlasWidth, atlasHeight)
-    const context = canvas.getContext('webgpu')
-    if (!context) {
-      throw new Error('不支持 WebGPU 画布上下文')
+    signal.throwIfAborted()
+    const atlas: Atlas = {
+      width: layout.cols * pitch - gap,
+      height: layout.rows * pitch - gap,
+      background,
+      sprites,
     }
 
-    const format = navigator.gpu.getPreferredCanvasFormat()
-    context.configure({
-      device,
-      format,
-      alphaMode: 'premultiplied',
-      usage: GPUTextureUsage.RENDER_ATTACHMENT,
-    })
-
-    // 创建渲染管线
-    const shaderModule = device.createShaderModule({ code: shaderCode })
-    const pipeline = device.createRenderPipeline({
-      layout: 'auto',
-      vertex: {
-        module: shaderModule,
-        entryPoint: 'vs_main',
-        buffers: [
-          {
-            arrayStride: 2 * 4,
-            attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }],
-          },
-          {
-            arrayStride: 2 * 4,
-            attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x2' }],
-          },
-        ],
-      },
-      fragment: {
-        module: shaderModule,
-        entryPoint: 'fs_main',
-        targets: [
-          {
-            format,
-            blend: {
-              // 与原 WebGL2 blendFuncSeparate(SRC_ALPHA, 1-SRC_ALPHA, ONE, 1-SRC_ALPHA) 保持一致
-              color: {
-                srcFactor: 'src-alpha',
-                dstFactor: 'one-minus-src-alpha',
-                operation: 'add',
-              },
-              alpha: {
-                srcFactor: 'one',
-                dstFactor: 'one-minus-src-alpha',
-                operation: 'add',
-              },
-            },
-          },
-        ],
-      },
-      primitive: { topology: 'triangle-list' },
-    })
-
-    const sampler = device.createSampler({
-      magFilter: 'linear',
-      minFilter: 'linear',
-      addressModeU: 'clamp-to-edge',
-      addressModeV: 'clamp-to-edge',
-    })
-
-    // 固定的 UV（图像左上到右下），与 ImageBitmap 上下方向一致
-    // (0,0) 左上 -> (1,0) 右上 -> (0,1) 左下 -> (0,1),(1,0),(1,1)
-    const uvs = new Float32Array([0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1])
-    const uvBuffer = device.createBuffer({
-      size: uvs.byteLength,
-      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-    })
-    device.queue.writeBuffer(uvBuffer, 0, uvs)
-
-    // 收集所有待绘制的图标（第一行的 fallback + state + 图标行的成功项）
-    progress(86, '构建图标顶点数据')
-    const iconsToDraw: { bmp: ImageBitmap; cellX: number; cellY: number }[] = []
-    iconsToDraw.push({ bmp: fallbackImageBitmap, cellX: 0, cellY: 0 })
-    // 添加 state 图标到首行，unknown 图标后
-    for (let i = 0; i < (state?.length ?? 0); i++) {
-      if (stateSettled[i].status !== 'fulfilled') continue
-      iconsToDraw.push({ bmp: stateBitmaps[i], cellX: (i + 1) * pitch, cellY: 0 })
+    let texture: Blob | undefined
+    if (device) {
+      try {
+        texture = await renderWebGPUAtlas(device, atlas, progress)
+      } catch {
+        signal.throwIfAborted()
+      }
     }
-    // 添加主图标
-    for (let i = 0; i < data.length; i++) {
-      if (settled[i].status !== 'fulfilled') continue
-      const col = i % layout.cols
-      const row = 1 + Math.floor(i / layout.cols)
-      iconsToDraw.push({ bmp: bitmaps[i], cellX: col * pitch, cellY: row * pitch })
+    if (!texture) {
+      progress(97, '使用 Canvas 2D 渲染纹理')
+      texture = await renderCanvasAtlas(atlas)
     }
 
-    // 预生成所有 quad 的 NDC 顶点数据（contain 模式）
-    const positions = new Float32Array(iconsToDraw.length * 12)
-    for (let i = 0; i < iconsToDraw.length; i++) {
-      const { bmp, cellX, cellY } = iconsToDraw[i]
-      // contain 适配：等比缩放至完全容纳于 size×size 单元格内
-      const scale = Math.min(size / bmp.width, size / bmp.height)
-      const w = bmp.width * scale
-      const h = bmp.height * scale
-      const px = cellX + (size - w) / 2
-      const py = cellY + (size - h) / 2
-
-      // 像素坐标（左上原点）→ 裁剪空间坐标（左下原点，Y 翻转）
-      const x0 = (px / atlasWidth) * 2 - 1
-      const x1 = ((px + w) / atlasWidth) * 2 - 1
-      const y0 = 1 - (py / atlasHeight) * 2
-      const y1 = 1 - ((py + h) / atlasHeight) * 2
-
-      const off = i * 12
-      positions[off + 0] = x0
-      positions[off + 1] = y0
-      positions[off + 2] = x1
-      positions[off + 3] = y0
-      positions[off + 4] = x0
-      positions[off + 5] = y1
-      positions[off + 6] = x0
-      positions[off + 7] = y1
-      positions[off + 8] = x1
-      positions[off + 9] = y0
-      positions[off + 10] = x1
-      positions[off + 11] = y1
-    }
-
-    const posBuffer = device.createBuffer({
-      size: Math.max(positions.byteLength, 12 * 4),
-      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-    })
-    if (positions.byteLength > 0) {
-      device.queue.writeBuffer(posBuffer, 0, positions)
-    }
-
-    // 每个图标创建独立纹理与 bindGroup
-    progress(90, '上传纹理数据')
-    const iconTextures: GPUTexture[] = []
-    const bindGroups: GPUBindGroup[] = []
-    const bindGroupLayout = pipeline.getBindGroupLayout(0)
-    for (const { bmp } of iconsToDraw) {
-      const tex = device.createTexture({
-        size: [bmp.width, bmp.height, 1],
-        format: 'rgba8unorm',
-        usage:
-          GPUTextureUsage.TEXTURE_BINDING |
-          GPUTextureUsage.COPY_DST |
-          GPUTextureUsage.RENDER_ATTACHMENT,
-      })
-      device.queue.copyExternalImageToTexture(
-        { source: bmp },
-        { texture: tex, premultipliedAlpha: false },
-        [bmp.width, bmp.height],
-      )
-      iconTextures.push(tex)
-      bindGroups.push(
-        device.createBindGroup({
-          layout: bindGroupLayout,
-          entries: [
-            { binding: 0, resource: sampler },
-            { binding: 1, resource: tex.createView() },
-          ],
-        }),
-      )
-    }
-
-    // 编码并提交
-    progress(94, '提交 GPU 渲染指令')
-    const encoder = device.createCommandEncoder()
-    const [br, bgc, bb, ba] = background
-    const pass = encoder.beginRenderPass({
-      colorAttachments: [
-        {
-          view: context.getCurrentTexture().createView(),
-          clearValue: { r: br / 255, g: bgc / 255, b: bb / 255, a: ba / 255 },
-          loadOp: 'clear',
-          storeOp: 'store',
-        },
-      ],
-    })
-    pass.setPipeline(pipeline)
-    pass.setVertexBuffer(1, uvBuffer)
-    // 每个 icon 使用偏移访问共享 posBuffer 中的对应 quad，
-    // 而 uvBuffer 仅含 1 个 quad 供所有 icon 复用，因此 firstVertex 恒为 0
-    const quadStride = 12 * 4
-    for (let i = 0; i < iconsToDraw.length; i++) {
-      pass.setVertexBuffer(0, posBuffer, i * quadStride, quadStride)
-      pass.setBindGroup(0, bindGroups[i])
-      pass.draw(6, 1, 0, 0)
-    }
-    pass.end()
-    device.queue.submit([encoder.finish()])
-
-    // 等待 GPU 提交任务完成后再回读，避免读取到未完成的纹理
-    progress(97, '等待 GPU 渲染完成')
-    await device.queue.onSubmittedWorkDone()
-
-    // 清理临时资源
-    for (const t of iconTextures) t.destroy()
-    posBuffer.destroy()
-    uvBuffer.destroy()
-
-    const texture = await canvas.convertToBlob({ type: 'image/png' })
     progress(100, '渲染完成')
     send({ texture, mapping })
   },
