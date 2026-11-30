@@ -6,6 +6,6 @@ export const router = createRouter({
   routes,
 })
 
-if (import.meta.env) {
+if (import.meta.hot) {
   handleHotUpdate(router)
 }

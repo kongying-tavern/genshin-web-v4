@@ -17,9 +17,10 @@ z.config(zhCN())
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   Logger.info(`current mode is: ${mode}`)
 
+  const isBuild = command === 'build'
   const env = loadEnv(mode, path.resolve('envs')) as unknown as ImportMetaEnv
   const { error } = envSchema.safeParse(env)
   if (error) {
@@ -96,6 +97,24 @@ export default defineConfig(({ mode }) => {
       },
     },
 
+    build: {
+      rolldownOptions: {
+        output: {
+          strictExecutionOrder: true,
+          codeSplitting: {
+            groups: [
+              {
+                name: 'deck-gl',
+                test: /[\\/]node_modules[\\/]@deck\.gl[\\/]/,
+                entriesAware: true,
+                includeDependenciesRecursively: false,
+              },
+            ],
+          },
+        },
+      },
+    },
+
     optimizeDeps: {
       // 依赖扫描（esbuild）无法发现以下依赖，只能等浏览器真正请求时才发现，
       // 发现后 Vite 会重新预构建并整页刷新。提前声明可避免启动时的多次刷新。
@@ -106,14 +125,13 @@ export default defineConfig(({ mode }) => {
 
     plugins: [
       VueRouter({
-        dts: path.resolve(__dirname, 'types/router.d.ts'),
-        exclude:
-          mode === 'production' ? [path.resolve(__dirname, 'src/pages/development.vue')] : [],
+        dts: isBuild ? false : path.resolve(__dirname, 'types/router.d.ts'),
+        exclude: isBuild ? ['src/pages/development.vue', 'src/pages/development/**'] : [],
       }),
       Vue() as PluginOption,
       UnoCSS(),
       AutoImport({
-        dts: path.resolve(__dirname, 'types/auto-import.d.ts'),
+        dts: isBuild ? false : path.resolve(__dirname, 'types/auto-import.d.ts'),
         imports: ['vue'],
       }),
       svgToPngPlugin({
