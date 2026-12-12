@@ -14,12 +14,14 @@ export function createGenshinScene({
   return createMapScene<Layer>({
     tiles: (data, debug) =>
       new GenshinTileLayer({ id: 'tiles', data, debug, loadTile, isTileMissing }),
-    markers: (data, positionOffset, atlas) =>
+    markers: (data, positionOffset, atlas, hoverIndex, activeIndex) =>
       new GenshinMarkerLayer({
         id: 'markers',
         pickable: true,
         data,
         positionOffset,
+        hoverIndex,
+        activeIndex,
         iconAtlas: atlas?.url,
         iconMapping: atlas?.mapping ?? {},
         maxStateBits: atlas?.maxStateBits,

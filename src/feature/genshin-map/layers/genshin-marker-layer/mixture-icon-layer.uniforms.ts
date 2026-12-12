@@ -1,5 +1,5 @@
 // MixtureIconLayer 的自定义 Shader Module
-// 用于将 iconScale / iconTranslate / iconGap 注入到 shader 中
+// 用于将图标布局参数、交互索引和容器颜色注入到 shader 中
 //
 // 注意: bottomMask / topMask 不在本 uniform block 中 —— 它们是 per-instance
 // accessor 属性(getBottomMask / getTopMask),由 MixtureIconLayer.initializeState
@@ -29,18 +29,22 @@ export type MixtureProps = {
   mixtureIconTranslate: [number, number]
   /** 图标间距 (atlas 中的 gap,默认 1) */
   mixtureIconGap: number
+  hoverIndex: number
+  activeIndex: number
+  hoverColor: [number, number, number]
+  activeColor: [number, number, number]
 }
 
-// std140 布局说明:
-// - vec2 起始地址必须是 8 的倍数
-// - float 起始地址必须是 4 的倍数
-// 布局顺序: vec2 (offset 0) -> 2*float (offset 8, 12)
-// 总大小: 16 字节,无尾部 padding
+// 顶点和片元着色器的默认整数精度可能不同，共享块的索引显式使用 highp。
 const uniformBlock = /* glsl */ `
 layout(std140) uniform mixtureUniforms {
   vec2 mixtureIconTranslate;
   float mixtureIconScale;
   float mixtureIconGap;
+  highp int hoverIndex;
+  highp int activeIndex;
+  vec3 hoverColor;
+  vec3 activeColor;
 } mixture;
 `
 
@@ -60,10 +64,18 @@ export const mixtureUniforms = {
     mixtureIconTranslate: 'vec2<f32>',
     mixtureIconScale: 'f32',
     mixtureIconGap: 'f32',
+    hoverIndex: 'i32',
+    activeIndex: 'i32',
+    hoverColor: 'vec3<f32>',
+    activeColor: 'vec3<f32>',
   },
   defaultUniforms: {
-    mixtureIconTranslate: [0, 0] as [number, number],
+    mixtureIconTranslate: [0, 0],
     mixtureIconScale: 1,
     mixtureIconGap: 1,
-  },
+    hoverIndex: -1,
+    activeIndex: -1,
+    hoverColor: [61 / 255, 228 / 255, 250 / 255],
+    activeColor: [1, 183 / 255, 49 / 255],
+  } satisfies MixtureProps,
 } as const

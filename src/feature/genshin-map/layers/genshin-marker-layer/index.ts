@@ -12,7 +12,15 @@ import { mixtureUniforms } from './mixture-icon-layer.uniforms'
 
 export type IconMapping = Exclude<NonNullable<IconLayerProps['iconMapping']>, string>
 
-export interface GenshinMarkerLayerProps extends Partial<CompositeLayerProps> {
+interface MarkerInteractionProps {
+  /** 当前渲染数组中的悬停索引，-1 表示无悬停。 */
+  hoverIndex?: number
+  /** 当前渲染数组中的选中索引，-1 表示无选中。 */
+  activeIndex?: number
+}
+
+export interface GenshinMarkerLayerProps
+  extends Partial<CompositeLayerProps>, MarkerInteractionProps {
   data: MarkerThin[]
   iconAtlas?: string
   iconMapping: IconMapping
@@ -25,7 +33,7 @@ export interface GenshinMarkerLayerProps extends Partial<CompositeLayerProps> {
   maxStateBits?: number
 }
 
-export interface MixtureIconLayerProps extends IconLayerProps<MarkerThin> {
+export interface MixtureIconLayerProps extends IconLayerProps<MarkerThin>, MarkerInteractionProps {
   /** 状态纹理位掩码 accessor (per-instance,位于最底层),bit i 对应首行第 (i+1) 列的状态纹理 */
   getBottomMask?: Accessor<MarkerThin, number>
   /** 状态纹理位掩码 accessor (per-instance,位于最顶层),bit i 对应首行第 (i+1) 列的状态纹理 */
@@ -95,11 +103,16 @@ out vec2 vMixtureStateCoords[MIXTURE_MAX_STATE_BITS];
 // per-instance 掩码传递给 fragment shader (flat: 禁止插值)
 flat out float vBottomMask;
 flat out float vTopMask;
+flat out highp int vInteraction;
 `,
         'vs:#main-end': /* glsl */ `
 // === MixtureIconLayer: 传递 per-instance 掩码 ===
 vBottomMask = instanceBottomMask;
 vTopMask = instanceTopMask;
+
+// 当前普通数组的实例索引与 Deck 拾取索引一致，同一点优先显示选中态。
+vInteraction = gl_InstanceID == mixture.activeIndex ? 2 :
+               gl_InstanceID == mixture.hoverIndex ? 1 : 0;
 
 // === MixtureIconLayer: 计算缩放/平移后的原始纹理 UV 与各状态纹理 UV ===
 
@@ -158,6 +171,8 @@ for (int i = 0; i < MIXTURE_MAX_STATE_BITS; ++i) {
           mixtureIconTranslate: iconTranslate,
           // 与 stores/icon/render.worker.ts 的 DEFAULT_GAP 保持一致
           mixtureIconGap: 1,
+          hoverIndex: this.props.hoverIndex,
+          activeIndex: this.props.activeIndex,
         },
       })
     }
@@ -208,6 +223,8 @@ export class GenshinMarkerLayer extends CompositeLayer<GenshinMarkerLayerProps> 
     const [ox = 0, oy = 0] = param.offset
     return new MixtureIconLayer({
       pickable: true,
+      hoverIndex: this.props.hoverIndex ?? -1,
+      activeIndex: this.props.activeIndex ?? -1,
       // 默认保留原有行为: state[0] (container) 渲染在底层
       getBottomMask: param.getBottomMask ?? 0b01,
       getTopMask: param.getTopMask ?? getMarkerTopMask,

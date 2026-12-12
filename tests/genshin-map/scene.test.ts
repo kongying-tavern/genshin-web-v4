@@ -71,6 +71,35 @@ test('debug flags and tile sources only invalidate point positions when the orig
   assert.equal(otherOrigin[1].data, sameOrigin[1].data)
 })
 
+test('marker interaction reuses sorted data and tiles and remaps selection after filtering', () => {
+  const build = createMapScene<{ data?: MarkerThin[]; hoverIndex?: number; activeIndex?: number }>({
+    tiles: () => ({}),
+    markers: (data, _offset, _atlas, hoverIndex, activeIndex) => ({
+      data,
+      hoverIndex,
+      activeIndex,
+    }),
+  })
+  const gem = marker('gem', 10)
+  const other = marker('other', -5)
+  const scene = { tileset, markers: [gem, other], atlas: null }
+  const initial = build(scene)
+  const hovered = build(scene, 1)
+  const selected = build(scene, 1, gem.id)
+  const both = build(scene, 0, gem.id)
+  assert.notEqual(hovered[1], initial[1])
+  assert.notEqual(selected[1], hovered[1])
+  assert.equal(both[0], initial[0])
+  assert.equal(both[1].data, initial[1].data)
+  assert.equal(both[1].hoverIndex, 0)
+  assert.equal(both[1].activeIndex, 1)
+  assert.equal(build(scene, 0, gem.id), both)
+  const filtered = build({ ...scene, markers: [{ ...gem }] }, -1, gem.id)
+  assert.equal(filtered[1].activeIndex, 0)
+  assert.equal(filtered[1].hoverIndex, -1)
+  assert.equal(build({ ...scene, markers: [] })[1].activeIndex, -1)
+})
+
 test('pan reuses debug geometry, crossing a tile zoom boundary rebuilds it', () => {
   const layer = new GenshinTileLayer({
     id: 'tiles',

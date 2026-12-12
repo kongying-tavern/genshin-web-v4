@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import type { Page } from 'playwright'
 import sharp from 'sharp'
 import type { RenderRequest, RenderResult } from '../../src/stores/icon/render.worker'
@@ -23,7 +23,7 @@ async function waitForPixel(page: Page, x: number, y: number, expected: number[]
   assert.fail(`Pixel (${x}, ${y}) was ${color}, expected ${expected}`)
 }
 
-test('real Deck renders tiles, replaces placeholders, picks markers and disposes during a flight', async (t) => {
+async function openRuntime(t: TestContext) {
   const { page, origin } = await openMapBrowser(t)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -43,6 +43,11 @@ test('real Deck renders tiles, replaces placeholders, picks markers and disposes
     '/tests/genshin-map/runtime-fixture.ts',
   )
   await page.locator('[data-map-ready="true"][data-map-area="A"]').waitFor()
+  return page
+}
+
+test('real Deck renders tiles, replaces placeholders, picks markers and disposes during a flight', async (t) => {
+  const page = await openRuntime(t)
   await waitForPixel(page, 20, 20, [32, 48, 96])
   await waitForPixel(page, 160, 128, [255, 200, 0])
   const canvas = page.locator('canvas')
@@ -52,10 +57,6 @@ test('real Deck renders tiles, replaces placeholders, picks markers and disposes
   )
   await canvas.click({ position: { x: 160, y: 128 } })
   await page.waitForFunction(() => window.fixture.click?.marker.id === 'gem')
-  await canvas.hover({ position: { x: 20, y: 20 } })
-  await page.waitForFunction(
-    () => JSON.parse(document.querySelector('main')!.dataset.mapState!).hoveredMarkerId === null,
-  )
 
   await page.evaluate(() => {
     const { map, scene } = window.fixture
@@ -75,7 +76,11 @@ test('real Deck renders tiles, replaces placeholders, picks markers and disposes
   })
   await waitForPixel(page, 160, 128, [224, 42, 110])
 
+  // The hovered placeholder no longer exists to receive Deck's leave event.
   await canvas.hover({ position: { x: 220, y: 160 } })
+  await page.waitForFunction(
+    () => JSON.parse(document.querySelector('main')!.dataset.mapState!).hoveredMarkerId === null,
+  )
   await page.mouse.wheel(0, -100)
   await page.waitForFunction(() => {
     const state = JSON.parse(document.querySelector('main')!.dataset.mapState!)
@@ -111,6 +116,110 @@ test('real Deck renders tiles, replaces placeholders, picks markers and disposes
   })
   assert.ok(!disposed.ok && disposed.error.code === 'disposed')
   assert.equal(await page.locator('[data-genshin-map], [data-map-state]').count(), 0)
+})
+
+test('hover and selection tint only the marker container and follow the visible marker ID', async (t) => {
+  const page = await openRuntime(t)
+  await page.evaluate(async () => {
+    const { map, scene } = window.fixture
+    const atlas = document.createElement('canvas')
+    atlas.width = 194
+    atlas.height = 129
+    const ctx = atlas.getContext('2d')!
+    for (const [i, name] of ['marker-container', 'marker-overlay-pin'].entries()) {
+      const image = new Image()
+      image.src = `/src/assets/${name}.png`
+      await image.decode()
+      ctx.drawImage(image, (i + 1) * 65, 0)
+    }
+    ctx.fillStyle = '#e02a6e'
+    ctx.fillRect(0, 65, 64, 64)
+    // The second marker sorts before the gem in Deck's instance buffer.
+    window.fixture.scene = {
+      ...scene,
+      markers: [
+        { ...scene.markers[0], isOverlay: true },
+        { ...scene.markers[0], id: 'other', pos: [80, -32] },
+      ],
+      atlas: {
+        url: atlas.toDataURL(),
+        maxStateBits: 2,
+        mapping: { gem: { x: 0, y: 65, width: 64, height: 64 } },
+      },
+    }
+    map.setScene(window.fixture.scene)
+  })
+
+  const canvas = page.locator('canvas')
+  const gem = { position: { x: 160, y: 128 } }
+  const other = { position: { x: 240, y: 96 } }
+  const blank = { position: { x: 141, y: 109 } } // transparent corner of the gem's quad
+  const white = [255, 255, 255]
+  const hover = [61, 228, 250]
+  const active = [255, 183, 49]
+  const gemRing = (color: number[]) => waitForPixel(page, 147, 128, color)
+  await gemRing(white)
+  await canvas.hover(gem)
+  await gemRing(hover)
+  await canvas.click(gem)
+  await gemRing(active)
+  await waitForPixel(page, 160, 128, [224, 42, 110]) // item
+  await waitForPixel(page, 170, 136, white) // overlay pin
+  await canvas.click(gem)
+  await gemRing(hover)
+  // An instant camera move has no inTransition phase and leaves the pointer stationary.
+  await page.evaluate(() => window.fixture.map.camera.flyTo({ target: [140, 200], zoom: 0 }, 0))
+  await waitForPixel(page, 107, 128, white)
+  await page.evaluate(() => window.fixture.map.camera.reset(0))
+  await gemRing(white)
+  await canvas.hover(blank)
+  await canvas.click(gem)
+  await canvas.hover(other)
+  await waitForPixel(page, 227, 96, hover)
+  await gemRing(active)
+  await canvas.click(blank)
+  await gemRing(white)
+  await waitForPixel(page, 227, 96, white)
+
+  await canvas.click(gem)
+  await canvas.hover(blank)
+  await gemRing(active)
+  await page.evaluate(() => {
+    const { map, scene } = window.fixture
+    map.setScene({ ...scene, markers: [{ ...scene.markers[0] }] })
+  })
+  await waitForPixel(page, 240, 96, [32, 48, 96])
+  await gemRing(active)
+  await page.evaluate(() => {
+    const { map, scene } = window.fixture
+    map.setScene({ ...scene, markers: [scene.markers[1]] })
+  })
+  await waitForPixel(page, 160, 128, [32, 48, 96])
+  await waitForPixel(page, 227, 96, white)
+  await page.evaluate(() => window.fixture.map.setScene(window.fixture.scene))
+  await gemRing(white)
+  // A click picked on pointerdown must not revive a marker removed before pointerup.
+  await canvas.hover(gem)
+  await gemRing(hover)
+  await page.mouse.down()
+  await page.evaluate(() => {
+    const { map, scene } = window.fixture
+    window.fixture.click = null
+    map.setScene({ ...scene, markers: [scene.markers[1]] })
+  })
+  await waitForPixel(page, 160, 128, [32, 48, 96])
+  await page.mouse.up()
+  await canvas.hover(blank)
+  await page.evaluate(() => window.fixture.map.setScene(window.fixture.scene))
+  await gemRing(white)
+  assert.equal(await page.evaluate(() => window.fixture.click), null)
+  await canvas.click(gem)
+  await gemRing(active)
+  await page.evaluate(() => {
+    const { map, scene } = window.fixture
+    map.setScene({ ...scene, tileset: { ...scene.tileset, id: 'B' } })
+  })
+  await gemRing(white)
 })
 
 test(

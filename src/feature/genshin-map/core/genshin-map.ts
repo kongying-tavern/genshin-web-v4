@@ -36,6 +36,8 @@ export function createGenshinMap(options: GenshinMapOptions) {
   let disposed = false
   let interacting = false
   let hoveredMarkerId: string | null = null
+  let hoverIndex = -1
+  let activeMarkerId: string | null = null
   let pendingFrame: number | undefined
   let pendingCameraCommand: (() => void) | undefined
 
@@ -47,10 +49,21 @@ export function createGenshinMap(options: GenshinMapOptions) {
     })
   }
 
-  function clearHover() {
+  function clearHover(redraw = true) {
     if (hoveredMarkerId === null) return
     hoveredMarkerId = null
+    hoverIndex = -1
+    if (redraw) {
+      refreshMarkerLayers()
+      reflectNextFrame()
+    }
     options.onMarkerHover?.(null)
+  }
+
+  function refreshMarkerLayers() {
+    if (!ready || !scene || disposed) return
+    const layers = buildLayers(scene, hoverIndex, activeMarkerId)
+    if (deck.props.layers !== layers) deck.setProps({ layers })
   }
 
   const buildLayers = createGenshinScene({
@@ -65,12 +78,18 @@ export function createGenshinMap(options: GenshinMapOptions) {
         const id = hit?.marker.id ?? null
         if (id !== hoveredMarkerId) {
           hoveredMarkerId = id
+          hoverIndex = hit ? info.index : -1
+          refreshMarkerLayers()
           reflectNextFrame()
         }
         options.onMarkerHover?.(hit)
       } else if (hit) {
         switch (type) {
           case 'click':
+            // Deck 在按下时拾取，松开前可能已经换了一批点位。
+            if (info.sourceLayer && info.sourceLayer.props.data !== info.layer?.props.data) return
+            activeMarkerId = activeMarkerId === hit.marker.id ? null : hit.marker.id
+            refreshMarkerLayers()
             options.onMarkerClick?.(hit)
             break
           case 'dragStart':
@@ -90,6 +109,16 @@ export function createGenshinMap(options: GenshinMapOptions) {
   const deck = new Deck<OrthographicView>({
     canvas,
     views: new OrthographicView(),
+    onHover(info) {
+      // 占位层切换为图集后，旧子层收不到移出事件。
+      if (!info.picked) clearHover()
+    },
+    onClick(info) {
+      if (!info.picked && activeMarkerId !== null) {
+        activeMarkerId = null
+        refreshMarkerLayers()
+      }
+    },
     onLoad() {
       if (disposed) return
       ready = true
@@ -119,6 +148,7 @@ export function createGenshinMap(options: GenshinMapOptions) {
       isDragging ? 'grabbing' : isHovering ? 'pointer' : 'default',
   })
   const camera = new MapCamera(canvas, (props) => {
+    clearHover()
     deck.setProps(props)
     reflectNextFrame()
   })
@@ -156,7 +186,7 @@ export function createGenshinMap(options: GenshinMapOptions) {
   })
 
   function renderScene(next: MapScene) {
-    const layers = buildLayers(next)
+    const layers = buildLayers(next, hoverIndex, activeMarkerId)
     const view = camera.setScene(next.tileset, options.allowCameraOutsideTileset ?? !!next.debug)
     if (view || deck.props.layers !== layers) deck.setProps({ ...view, layers })
     const command = pendingCameraCommand
@@ -182,9 +212,17 @@ export function createGenshinMap(options: GenshinMapOptions) {
       if (disposed) return
       const previous = scene
       scene = next
-      if (previous && previous.tileset.id !== next.tileset.id) pendingCameraCommand = undefined
-      if (previous?.tileset.id !== next.tileset.id || previous?.markers !== next.markers)
-        clearHover()
+      const areaChanged = previous?.tileset.id !== next.tileset.id
+      if (previous && areaChanged) pendingCameraCommand = undefined
+      if (areaChanged || previous?.markers !== next.markers) {
+        if (
+          areaChanged ||
+          (activeMarkerId !== null && !next.markers.some((marker) => marker.id === activeMarkerId))
+        ) {
+          activeMarkerId = null
+        }
+        clearHover(false)
+      }
       if (ready) renderScene(next)
       binding.refresh()
     },

@@ -19,6 +19,7 @@ in vec2 vMixtureStateCoords[MIXTURE_MAX_STATE_BITS];
 // flat 限定符确保同一实例内所有 fragment 的掩码值一致,因此 if 分支不会产生 warp 发散
 flat in float vBottomMask;
 flat in float vTopMask;
+flat in highp int vInteraction;
 
 out vec4 fragColor;
 
@@ -47,6 +48,12 @@ void main(void) {
     for (int i = 0; i < MIXTURE_MAX_STATE_BITS; ++i) {
       if ((mask >> i & 1) == 1) {
         vec4 stateColor = texture(iconsTexture, vMixtureStateCoords[i]);
+        if (i == 0 && vInteraction != 0) {
+          // 仅着色灰阶容器的白环和尖角，保留深灰内底及原始透明度。
+          vec3 tint = vInteraction == 2 ? mixture.activeColor : mixture.hoverColor;
+          float ring = smoothstep(0.25, 0.85, stateColor.r);
+          stateColor.rgb *= mix(vec3(1.0), tint, ring);
+        }
         texColor = mix(texColor, stateColor, stateColor.a);
       }
     }
