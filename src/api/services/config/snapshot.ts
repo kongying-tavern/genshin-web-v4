@@ -14,6 +14,7 @@ function createConfigResource<T>(
   path: string,
   schema: ZodType<T>,
   readLegacy: () => Promise<T | undefined>,
+  needsUpgrade?: (cached: T, next: T) => boolean,
 ) {
   const method = alovaInstance.Get<ConfigSnapshot<T>>(path, {
     meta: { responseSchema: schema, withContentHash: true },
@@ -42,7 +43,13 @@ function createConfigResource<T>(
     try {
       // 继续使用最近一次成功的配置，同时让浏览器向配置服务重新验证内容。
       const next = await method.send(true)
-      if (!next.hash || next.hash !== snapshot.value?.hash) snapshot.value = next
+      if (
+        !next.hash ||
+        next.hash !== snapshot.value?.hash ||
+        needsUpgrade?.(snapshot.value.data, next.data)
+      ) {
+        snapshot.value = next
+      }
     } catch (cause) {
       if (!snapshot.value) {
         // 旧版只保存校验过的字段，升级后离线仍可使用，但无法还原原文件的哈希。
@@ -71,6 +78,10 @@ export const useWebappConfig = createConfigResource('/webapp.json', appConfigSch
   queryCache(getAppConfig()),
 )
 
-export const useSystemTilesConfig = createConfigResource('/system.json', systemTilesSchema, () =>
-  queryCache(getSystemTiles()),
+export const useSystemTilesConfig = createConfigResource(
+  '/system.json',
+  systemTilesSchema,
+  () => queryCache(getSystemTiles()),
+  // 旧版快照只保留 tiles，即使服务端原文的哈希没变也要补齐刷新规则。
+  (cached, next) => !cached.editor && !!next.editor,
 )

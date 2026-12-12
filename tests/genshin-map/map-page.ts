@@ -44,18 +44,28 @@ export async function openMapPage(
   const encoded = markerType
     .encode(
       markerType.fromObject({
+        users: { 1: { nickname: 'Fixture' } },
         markers: [
           {
             id: markerId,
             markerTitle: 'Windrise',
             position: '100,120',
-            itemList: [{ itemId: 7, iconId: 3 }],
+            content: '从大树的背面进入。\n沿石阶向下。',
+            picture: '/__map-test/assets/icon.png',
+            videoPath: 'https://example.org/guide',
+            refreshTime: -3,
+            extra: { underground: { isUnderground: true } },
+            itemList: [{ itemId: 7, iconId: 3, count: 3 }],
           },
           {
             id: '20',
             markerTitle: 'Harbor',
-            position: '40,60',
-            itemList: [{ itemId: 8, iconId: 3 }],
+            position: '40.0001234567,60',
+            refreshTime: 165600000,
+            content: '沿码头向北。',
+            picture: 'data:image/svg+xml,<svg onload="alert(1)"/>',
+            videoPath: 'javascript:alert(1)',
+            itemList: [{ itemId: 8, iconId: 3, count: 1 }],
           },
         ],
       }),
@@ -78,6 +88,9 @@ export async function openMapPage(
       case '/config/webapp.json':
       case '/config/system.json':
         return json({
+          ...(path === '/config/system.json' && {
+            editor: { refreshTimeSpecial: [{ value: -3, label: '次日0点' }] },
+          }),
           ...(path === '/config/webapp.json' &&
             blockedAreas && { webMap: { blockArea: blockedAreas } }),
           tiles: {

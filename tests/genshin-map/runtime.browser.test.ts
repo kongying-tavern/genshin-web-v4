@@ -119,6 +119,42 @@ test('real Deck renders tiles, replaces placeholders, picks markers and disposes
   assert.equal(await page.locator('[data-genshin-map], [data-map-state]').count(), 0)
 })
 
+test('selection projects the marker center through camera, resize and data changes', async (t) => {
+  const page = await openRuntime(t)
+  await waitForPixel(page, 160, 128, [255, 200, 0])
+  // Pick off-center to distinguish the anchor from the pointer position.
+  await page.locator('canvas').click({ position: { x: 169, y: 125 } })
+  assert.equal(await page.evaluate(() => window.fixture.selected?.id), 'gem')
+  assert.deepEqual(await page.evaluate(() => window.fixture.anchor), [160, 128])
+
+  const expectAnchor = async (x: number, y: number) => {
+    await page.waitForFunction(
+      ([x, y]) => {
+        const anchor = window.fixture.anchor
+        return anchor && Math.abs(anchor[0] - x) < 0.01 && Math.abs(anchor[1] - y) < 0.01
+      },
+      [x, y],
+    )
+  }
+  await page.evaluate(() => window.fixture.map.camera.flyTo({ target: [120, 190], zoom: 1 }, 100))
+  await expectAnchor(120, 148)
+  await page.evaluate(() => {
+    document.querySelector('main')!.style.width = '400px'
+  })
+  await expectAnchor(160, 148)
+  await page.evaluate(() => {
+    const { map, scene } = window.fixture
+    map.setScene({ ...scene, markers: [{ ...scene.markers[0], name: 'Moved', pos: [30, 15] }] })
+  })
+  assert.equal(await page.evaluate(() => window.fixture.selected?.name), 'Moved')
+  await expectAnchor(220, 178)
+  await page.evaluate(() => window.fixture.map.clearSelection())
+  assert.equal(await page.evaluate(() => window.fixture.selected), null)
+  await page.evaluate(() => window.fixture.map.camera.reset(0))
+  await waitForPixel(page, 230, 143, [255, 200, 0])
+  assert.equal(await page.evaluate(() => window.fixture.anchor), null)
+})
+
 test('hover and selection tint only the marker container and follow the visible marker ID', async (t) => {
   const page = await openRuntime(t)
   await page.evaluate(async () => {
@@ -168,6 +204,7 @@ test('hover and selection tint only the marker container and follow the visible 
   await waitForPixel(page, 170, 136, white) // overlay pin
   await canvas.click(gem)
   await gemRing(hover)
+  assert.equal(await page.evaluate(() => window.fixture.selected), null)
   // An instant camera move has no inTransition phase and leaves the pointer stationary.
   await page.evaluate(() => window.fixture.map.camera.flyTo({ target: [140, 200], zoom: 0 }, 0))
   await waitForPixel(page, 107, 128, white)
@@ -180,6 +217,7 @@ test('hover and selection tint only the marker container and follow the visible 
   await gemRing(active)
   await canvas.click(blank)
   await gemRing(white)
+  assert.equal(await page.evaluate(() => window.fixture.selected), null)
   await waitForPixel(page, 227, 96, white)
 
   await canvas.click(gem)
@@ -197,6 +235,7 @@ test('hover and selection tint only the marker container and follow the visible 
   })
   await waitForPixel(page, 160, 128, [32, 48, 96])
   await waitForPixel(page, 227, 96, white)
+  assert.equal(await page.evaluate(() => window.fixture.selected), null)
   await page.evaluate(() => window.fixture.map.setScene(window.fixture.scene))
   await gemRing(white)
   // A click picked on pointerdown must not revive a marker removed before pointerup.
@@ -221,6 +260,7 @@ test('hover and selection tint only the marker container and follow the visible 
     map.setScene({ ...scene, tileset: { ...scene.tileset, id: 'B' } })
   })
   await gemRing(white)
+  assert.equal(await page.evaluate(() => window.fixture.selected), null)
 })
 
 test(

@@ -1,32 +1,61 @@
+import protobuf from 'protobufjs/minimal.js'
 import { kongying } from '@/protobuf'
 import { handleRequest } from '@/utils/worker'
-import type { MarkerThin } from './index'
+import type { MarkerDetail, MarkerThin } from './index'
 
-export type MarkerDecodeInput = ArrayBuffer
-export type MarkerDecodeOutput = MarkerThin[]
+// 只保留原始二进制和每个点位长度前缀的位置。点选时复用生成的解码器读取单条记录。
+let snapshot: { reader: protobuf.Reader; offsets: Map<string, number> } | undefined
 
-handleRequest<MarkerDecodeInput, MarkerDecodeOutput>(({ data, send }) => {
-  const { markers } = kongying.MarkerVoList.decode(new Uint8Array(data))
-  const { length } = markers
-  const thinList: MarkerThin[] = Array.from({ length: length })
-  const toNum = (v: number | { toNumber(): number } | null | undefined): number | undefined => {
-    if (v == null) return undefined
-    return typeof v === 'number' ? v : v.toNumber()
+function getDetail(id: string): MarkerDetail | null {
+  const offset = snapshot?.offsets.get(id)
+  if (!snapshot || offset === undefined) return null
+  snapshot.reader.pos = offset
+  const marker = kongying.MarkerVo.decodeDelimited(snapshot.reader)
+  return {
+    content: marker.content,
+    picture: marker.picture,
+    videoPath: marker.videoPath,
+    refreshTime: Number(marker.refreshTime),
+    items: marker.itemList.map((item) => ({
+      itemId: Number(item.itemId ?? 0),
+      iconId: Number(item.iconId ?? 0),
+      count: item.count ?? 0,
+    })),
   }
-  for (let i = 0; i < length; i++) {
-    const markerInfo = markers[i] as kongying.MarkerVo
-    const [sx, sy] = markerInfo.position.split(',')
-    const itemList = markerInfo.itemList
-    thinList[i] = {
-      id: markerInfo.id.toString(),
-      name: markerInfo.markerTitle,
-      pos: [Number(sx), Number(sy)],
-      icon: itemList?.[0]?.iconId?.toString() ?? '-1',
-      isOverlay: markerInfo.extra?.underground?.isUnderground ?? false,
-      itemIds: itemList
-        ? itemList.map((item) => toNum(item.itemId)).filter((id): id is number => id !== undefined)
-        : [],
+}
+
+function decodeIndex(data: ArrayBuffer): MarkerThin[] {
+  snapshot = undefined
+  const reader = new protobuf.Reader(new Uint8Array(data))
+  const offsets = new Map<string, number>()
+  const markers: MarkerThin[] = []
+  while (reader.pos < reader.len) {
+    const tag = reader.tag()
+    // MarkerVoList.markers 是字段 1，编码类型为长度分隔（2）。跳过 users 等字段。
+    if (tag !== 10) {
+      reader.skipType(tag & 7, 0, tag >>> 3)
+      continue
     }
+    const offset = reader.pos
+    const marker = kongying.MarkerVo.decodeDelimited(reader)
+    const id = marker.id.toString()
+    offsets.set(id, offset)
+    const [sx, sy] = marker.position.split(',')
+    markers.push({
+      id,
+      name: marker.markerTitle,
+      pos: [Number(sx), Number(sy)],
+      icon: marker.itemList[0]?.iconId?.toString() ?? '-1',
+      isOverlay: marker.extra?.underground?.isUnderground ?? false,
+      itemIds: marker.itemList.map(({ itemId }) =>
+        typeof itemId === 'number' ? itemId : (itemId?.toNumber() ?? 0),
+      ),
+    })
   }
-  send(thinList)
+  snapshot = { reader, offsets }
+  return markers
+}
+
+handleRequest<ArrayBuffer | string, MarkerThin[] | MarkerDetail | null>(({ data, send }) => {
+  send(typeof data === 'string' ? getDetail(data) : decodeIndex(data))
 })

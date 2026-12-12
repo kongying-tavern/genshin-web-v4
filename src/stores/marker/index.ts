@@ -5,21 +5,16 @@ import type { MarkerThin } from '@/feature/genshin-map/types'
 import { useAsyncStore } from '@/stores/async'
 // oxlint-disable-next-line import/default
 import markerStateWorkerUrl from '@/stores/marker/decode.worker?worker&url'
-import type { MarkerDecodeOutput, MarkerDecodeInput } from '@/stores/marker/decode.worker'
 import { invokeWorker } from '@/utils/worker'
 
 export type { MarkerThin } from '@/feature/genshin-map/types'
 
-let worker: Worker | null = null
-
-const ensureWorker = () => {
-  if (!worker) {
-    worker = new Worker(markerStateWorkerUrl, {
-      type: 'module',
-      name: 'marker-data-decoder',
-    })
-  }
-  return worker
+export interface MarkerDetail {
+  content: string
+  picture: string
+  videoPath: string
+  refreshTime: number
+  items: { itemId: number; iconId: number; count: number }[]
 }
 
 export const useMarkerStore = defineStore('marker', () => {
@@ -111,7 +106,21 @@ export const useMarkerStore = defineStore('marker', () => {
     return index
   })
 
+  let worker: Worker | undefined
   let currentController: AbortController | null = null
+  onScopeDispose(() => {
+    currentController?.abort()
+    worker?.terminate()
+    worker = undefined
+  })
+
+  /** 只允许读取当前已发布索引对应的详情。 */
+  async function getDetail(id: string): Promise<MarkerDetail | null> {
+    const list = indexList.value
+    if (!worker || currentController || !list.length) return null
+    const detail = await invokeWorker<string, MarkerDetail | null>(worker, id, { timeout: 5_000 })
+    return list === indexList.value && !currentController ? detail : null
+  }
 
   watch(
     () => data.value,
@@ -128,9 +137,13 @@ export const useMarkerStore = defineStore('marker', () => {
       currentController = controller
 
       try {
+        const decoder = (worker ??= new Worker(markerStateWorkerUrl, {
+          type: 'module',
+          name: 'marker-data-decoder',
+        }))
         const res = await asyncStore.run(
           async ({ progress, signal }) =>
-            invokeWorker<MarkerDecodeInput, MarkerDecodeOutput>(ensureWorker(), markerData, {
+            invokeWorker<ArrayBuffer, MarkerThin[]>(decoder, markerData, {
               timeout: 30_000,
               transfer: [markerData],
               signal,
@@ -141,11 +154,11 @@ export const useMarkerStore = defineStore('marker', () => {
             controller,
           },
         )
-        if (controller.signal.aborted) return
-        indexList.value = res
+        if (currentController === controller) {
+          indexList.value = controller.signal.aborted ? [] : res
+        }
       } catch {
-        if (controller.signal.aborted) return
-        indexList.value = []
+        if (currentController === controller) indexList.value = []
       } finally {
         if (currentController === controller) currentController = null
       }
@@ -156,5 +169,6 @@ export const useMarkerStore = defineStore('marker', () => {
   return {
     indexList: indexList as Readonly<ShallowRef<MarkerThin[]>>,
     itemMarkerIndex,
+    getDetail,
   }
 })

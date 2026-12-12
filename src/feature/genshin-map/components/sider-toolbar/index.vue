@@ -19,12 +19,14 @@ const toolbar = useTemplateRef('toolbar')
 const drag = ref<number | null>(null)
 let trigger: HTMLButtonElement | undefined
 
-function closeMenu() {
+function closeMenu(restoreFocus = true) {
   activeMenu.value = null
   drag.value = null
-  trigger?.focus({ preventScroll: true })
+  if (restoreFocus) trigger?.focus({ preventScroll: true })
   trigger = undefined
 }
+
+defineExpose({ activeMenu, dismiss: () => closeMenu(false) })
 
 function toggleMenu(key: MenuKey, event: MouseEvent) {
   if (activeMenu.value === key) {
@@ -121,7 +123,7 @@ useEventListener(window, 'keydown', (event) => {
             type="button"
             class="sider-panel-close"
             :aria-label="t('close')"
-            @click="closeMenu"
+            @click="closeMenu()"
           >
             <RegularChromeClose class="size-4" aria-hidden="true" />
           </button>

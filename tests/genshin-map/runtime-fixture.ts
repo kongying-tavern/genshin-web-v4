@@ -6,6 +6,8 @@ declare global {
       map: ReturnType<typeof createGenshinMap>
       scene: MapScene
       click: MarkerHit | null
+      selected: MarkerHit['marker'] | null
+      anchor: [number, number] | null
     }
   }
 }
@@ -23,6 +25,13 @@ export function mount() {
     onMarkerClick: (hit) => {
       window.fixture.click = hit
     },
+    onMarkerSelectionChange: (marker) => {
+      window.fixture.selected = marker
+      if (!marker) window.fixture.anchor = null
+    },
+    onMarkerPositionChange: (screen) => {
+      window.fixture.anchor = screen
+    },
   })
   const scene: MapScene = {
     tileset: {
@@ -37,7 +46,7 @@ export function mount() {
     markers: [{ id: 'gem', name: 'Gem', pos: [0, 0], icon: 'gem', itemIds: [], isOverlay: false }],
     atlas: null,
   }
-  window.fixture = { map, scene, click: null }
+  window.fixture = { map, scene, click: null, selected: null, anchor: null }
   // Both updates arrive before the device is initialized.
   map.setScene({ ...scene, tileset: { ...scene.tileset, id: 'old' } })
   map.camera.flyTo({ target: [500, 600], zoom: 2 }, 0)

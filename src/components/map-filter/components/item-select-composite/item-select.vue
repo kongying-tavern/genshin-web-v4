@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { useRequest, useWatcher } from 'alova/client'
+import { useRequest } from 'alova/client'
+import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import Api from '@/api'
-import type { ItemSearchVo, ItemVo } from '@/api/services/main/globals'
+import type { ItemVo } from '@/api/services/main/globals'
+import { useAreaItemsStore } from '@/stores/item/area-items'
 import { RegularSearch, RegularChromeClose } from '@/ui/g-icons'
 import ItemSelectItemList from './item-select-item-list.vue'
 import ItemSelectTypeList from './item-select-type-list.vue'
@@ -19,6 +21,8 @@ const selectedItemIds = defineModel<number[]>('selectedItemIds', {
   default: () => [],
 })
 const searchText = ref('')
+const areaItems = useAreaItemsStore()
+const { list: rawItemList, loading: itemLoading } = storeToRefs(areaItems)
 
 // 地区变化时重置已选物品
 watch(
@@ -50,35 +54,12 @@ const itemTypeList = computed(() => {
   return list
 })
 
-// 切换地区后加载该地区的全部物品
-const { data: rawItemList, loading: itemLoading } = useWatcher(
-  () => {
-    return Api.main.item.listItemIdByType({
-      cacheFor: {
-        mode: 'restore',
-        expire: 60 * 60 * 1000,
-      },
-      data: {
-        typeIdList: [],
-        areaIdList: props.areaIdList ?? [],
-        size: 300,
-        sort: ['sortIndex-'],
-      },
-      transform: (data) => data.data?.record ?? [],
-    })
+watch(
+  () => props.areaIdList,
+  (ids) => {
+    areaItems.areaIdList = ids ?? []
   },
-  [() => props.areaIdList],
-  {
-    initialData: [],
-    abortLast: true,
-    immediate: !!props.areaIdList?.length,
-    middleware: ({ method }, next) => {
-      if (!(method.data as ItemSearchVo)?.areaIdList?.length) {
-        return
-      }
-      next()
-    },
-  },
+  { immediate: true },
 )
 
 // 切换左侧类型时前端筛选物品

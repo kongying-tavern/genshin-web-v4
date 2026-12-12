@@ -180,5 +180,16 @@ export const appConfigSchema = z
 /** 应用主配置 */
 export type AppConfig = z.infer<typeof appConfigSchema>
 
-export const systemTilesSchema = appConfigSchema.pick({ tiles: true }).required()
+export const systemTilesSchema = appConfigSchema
+  .pick({ tiles: true })
+  .required()
+  .extend({
+    // 特殊刷新规则缺失或格式有误时仍可正常读取底图目录。
+    editor: z
+      .object({
+        refreshTimeSpecial: z.array(createConfigDictSchema(z.number())).optional(),
+      })
+      .optional()
+      .catch(undefined),
+  })
 export type SystemTiles = z.infer<typeof systemTilesSchema>

@@ -12,6 +12,14 @@
 
 图集就绪后，`MixtureIconLayer` 用两个 uniform 传入按 Y 排序后的实例索引，`-1` 表示无对应点位。仅在底层容器采样后按灰阶着色，保留透明度，再叠加物品图标和分层角标。交互变化复用原图集和点位数组。调整颜色可修改 [mixture 模块](./layers/genshin-marker-layer/mixture-icon-layer.uniforms.ts) 的 `hoverColor` 和 `activeColor`。
 
+## 点位详情
+
+点击或轻触点位会打开[详情弹窗](./components/marker-popup/index.vue)。在桌面和窄横屏上，卡片跟随点位，自动选择左右位置。竖屏手机使用底部面板，必要时平移地图让出点位。可点击关闭按钮、按 Esc 或下拉面板顶部的手柄收起。查看大图时，Esc 先关闭图片。打开地图菜单会暂时隐藏详情，关闭菜单后恢复仍被选中的点位。
+
+- `onMarkerSelectionChange(marker)` 同步当前点位、同 ID 的新快照或取消选中的 `null`。`onMarkerPositionChange([x, y])` 在选中时先报告点位中心相对画布的 CSS 像素坐标，随后在投影变化时更新。主动关闭调用 `map.clearSelection()`，同时清除高亮。
+- [解码 Worker](../../stores/marker/decode.worker.ts) 保留原始二进制和字符串 ID 对应的记录偏移。地图仍只接收 `MarkerThin`，详情通过 `useMarkerStore().getDetail(id)` 按需读取单条记录。关联物品名复用筛选器的地区目录，特殊刷新规则按需读取系统配置。
+- 坐标显示最多保留两位小数，复制使用原始 `pos` 数值，不叠加底图中心偏移。物品计数遵循[点位模型](../../../tdds/2-data-models.md)的统计口径。
+
 ## 读取地图状态
 
 通过 `[data-genshin-map="1"]` 查找使用第一版控制协议的地图根元素。每个实例有独立的根和句柄。

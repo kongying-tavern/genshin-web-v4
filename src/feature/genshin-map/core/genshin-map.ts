@@ -21,6 +21,10 @@ export interface GenshinMapOptions extends TileSource {
   allowCameraOutsideTileset?: boolean
   onMarkerHover?: (hit: MarkerHit | null) => void
   onMarkerClick?: (hit: MarkerHit) => void
+  /** Also fires when a scene replaces the selected marker with an updated snapshot. */
+  onMarkerSelectionChange?: (marker: MarkerThin | null) => void
+  /** Marker center in canvas CSS pixels, published before selection and as the view moves. */
+  onMarkerPositionChange?: (screen: [number, number]) => void
   onMarkerDragStart?: (hit: MarkerHit) => void
   onMarkerDrag?: (hit: MarkerHit) => void
   onMarkerDragEnd?: (hit: MarkerHit) => void
@@ -37,7 +41,8 @@ export function createGenshinMap(options: GenshinMapOptions) {
   let interacting = false
   let hoveredMarkerId: string | null = null
   let hoverIndex = -1
-  let activeMarkerId: string | null = null
+  let activeMarker: MarkerThin | null = null
+  let activeScreen: [number, number] | undefined
   let pendingFrame: number | undefined
   let pendingCameraCommand: (() => void) | undefined
 
@@ -62,8 +67,29 @@ export function createGenshinMap(options: GenshinMapOptions) {
 
   function refreshMarkerLayers() {
     if (!ready || !scene || disposed) return
-    const layers = buildLayers(scene, hoverIndex, activeMarkerId)
+    const layers = buildLayers(scene, hoverIndex, activeMarker?.id)
     if (deck.props.layers !== layers) deck.setProps({ layers })
+  }
+
+  function projectSelection() {
+    if (!activeMarker || !scene || !options.onMarkerPositionChange) return
+    // 使用实际渲染的视口，覆盖拖动、相机动画和画布尺寸变化。
+    const viewport = deck.getViewports()[0]
+    if (!viewport) return
+    const [ox, oy] = scene.tileset.center
+    const [x, y] = viewport.project([activeMarker.pos[0] + ox, activeMarker.pos[1] + oy])
+    if (activeScreen?.[0] === x && activeScreen[1] === y) return
+    activeScreen = [x, y]
+    options.onMarkerPositionChange(activeScreen)
+  }
+
+  function selectMarker(marker: MarkerThin | null, redraw = true) {
+    if (disposed || activeMarker === marker) return
+    activeMarker = marker
+    activeScreen = undefined
+    if (redraw) refreshMarkerLayers()
+    projectSelection()
+    options.onMarkerSelectionChange?.(marker)
   }
 
   const buildLayers = createGenshinScene({
@@ -88,8 +114,7 @@ export function createGenshinMap(options: GenshinMapOptions) {
           case 'click':
             // Deck 在按下时拾取，松开前可能已经换了一批点位。
             if (info.sourceLayer && info.sourceLayer.props.data !== info.layer?.props.data) return
-            activeMarkerId = activeMarkerId === hit.marker.id ? null : hit.marker.id
-            refreshMarkerLayers()
+            selectMarker(activeMarker?.id === hit.marker.id ? null : hit.marker)
             options.onMarkerClick?.(hit)
             break
           case 'dragStart':
@@ -109,15 +134,13 @@ export function createGenshinMap(options: GenshinMapOptions) {
   const deck = new Deck<OrthographicView>({
     canvas,
     views: new OrthographicView(),
+    onAfterRender: projectSelection,
     onHover(info) {
       // 占位层切换为图集后，旧子层收不到移出事件。
       if (!info.picked) clearHover()
     },
     onClick(info) {
-      if (!info.picked && activeMarkerId !== null) {
-        activeMarkerId = null
-        refreshMarkerLayers()
-      }
+      if (!info.picked) selectMarker(null)
     },
     onLoad() {
       if (disposed) return
@@ -186,7 +209,7 @@ export function createGenshinMap(options: GenshinMapOptions) {
   })
 
   function renderScene(next: MapScene) {
-    const layers = buildLayers(next, hoverIndex, activeMarkerId)
+    const layers = buildLayers(next, hoverIndex, activeMarker?.id)
     const view = camera.setScene(next.tileset, options.allowCameraOutsideTileset ?? !!next.debug)
     if (view || deck.props.layers !== layers) deck.setProps({ ...view, layers })
     const command = pendingCameraCommand
@@ -202,6 +225,7 @@ export function createGenshinMap(options: GenshinMapOptions) {
 
   return {
     control: binding.handle,
+    clearSelection: () => selectMarker(null),
     camera: {
       flyTo: (view: CameraSnapshot, duration?: number) =>
         moveCamera(() => camera.flyTo(view, duration)),
@@ -215,11 +239,12 @@ export function createGenshinMap(options: GenshinMapOptions) {
       const areaChanged = previous?.tileset.id !== next.tileset.id
       if (previous && areaChanged) pendingCameraCommand = undefined
       if (areaChanged || previous?.markers !== next.markers) {
-        if (
-          areaChanged ||
-          (activeMarkerId !== null && !next.markers.some((marker) => marker.id === activeMarkerId))
-        ) {
-          activeMarkerId = null
+        if (activeMarker) {
+          const id = activeMarker.id
+          selectMarker(
+            areaChanged ? null : (next.markers.find((marker) => marker.id === id) ?? null),
+            false,
+          )
         }
         clearHover(false)
       }
@@ -229,6 +254,7 @@ export function createGenshinMap(options: GenshinMapOptions) {
     dispose() {
       if (disposed) return
       disposed = true
+      activeMarker = null
       pendingCameraCommand = undefined
       if (pendingFrame !== undefined) cancelAnimationFrame(pendingFrame)
       binding.dispose()
