@@ -163,6 +163,63 @@ test('map panels animate both ways and stay interactive after an interrupted swi
   assert.deepEqual(errors, [])
 })
 
+test('both map panels slide against the navigation highlight as they crossfade', async (t) => {
+  const { page, errors } = await openMapPage(t)
+  const nav = page.getByRole('navigation', { name: '地图菜单' })
+  const switchTo = (name: string) =>
+    nav.getByRole('button', { name, exact: true }).evaluate(async (button: HTMLButtonElement) => {
+      const nav = button.closest('nav')!
+      const panels = [nav.querySelector('[aria-expanded=true]')!, button].map(
+        (trigger) => document.getElementById(trigger.getAttribute('aria-controls')!)!,
+      )
+      const elements = [nav.querySelector('.nav-highlight')!, ...panels]
+
+      // Settle the previous layout, then sample both ends of the switch in one frame.
+      for (const element of elements) element.getAnimations().forEach((motion) => motion.finish())
+      button.click()
+      await Promise.resolve()
+      const [highlight, leaving, entering] = elements.map((element) => {
+        const start = element.getBoundingClientRect()
+        const opacity = Number(getComputedStyle(element).opacity)
+        element.getAnimations().forEach((motion) => motion.finish())
+        const end = element.getBoundingClientRect()
+        return {
+          x: Math.sign(end.x - start.x),
+          y: Math.sign(end.y - start.y),
+          fade: Math.sign(Number(getComputedStyle(element).opacity) - opacity),
+        }
+      })
+      // A quick follow-up click on the skipped panel should start on the correct side.
+      const locale = nav.parentElement!.querySelector('.sider-panel--locale')!
+      return { highlight, leaving, entering, localeMoving: locale.getAnimations().length > 0 }
+    })
+
+  const up = { x: 0, y: -1 }
+  const down = { x: 0, y: 1 }
+  const left = { x: -1, y: 0 }
+  const right = { x: 1, y: 0 }
+  await nav.getByRole('button', { name: '过滤' }).click()
+  for (const [width, height, forward, backward] of [
+    [1000, 700, down, up],
+    [375, 700, right, left],
+    [760, 360, down, up],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    for (const [name, highlight, panels] of [
+      ['设置', forward, backward],
+      ['过滤', backward, forward],
+    ] as const) {
+      assert.deepEqual(await switchTo(name), {
+        highlight: { ...highlight, fade: 0 },
+        leaving: { ...panels, fade: -1 },
+        entering: { ...panels, fade: 1 },
+        localeMoving: false,
+      })
+    }
+  }
+  assert.deepEqual(errors, [])
+})
+
 test('dragging the mobile handle snaps back or dismisses without losing the filter', async (t) => {
   const { page, errors } = await openMapPage(t)
   await page.setViewportSize({ width: 375, height: 700 })
@@ -174,11 +231,17 @@ test('dragging the mobile handle snaps back or dismisses without losing the filt
   const search = filter.getByRole('textbox', { name: '搜索物品' })
   const mint = filter.getByRole('option', { name: 'Mint', exact: true })
   const expected = { markerCount: 1, camera: { target: [120, 230] as const, zoom: 1 } }
+  // The handle can pass a trial click on the first frame of the panel's spring transition.
+  const settledY = () =>
+    filter.evaluate(async (panel) => {
+      await Promise.all(panel.getAnimations().map((motion) => motion.finished))
+      return panel.getBoundingClientRect().y
+    })
   await toggle.click()
   await search.fill('mint')
   await mint.click()
   await waitForState(page, expected)
-  const start = await bounds(filter)
+  const startY = await settledY()
 
   const drag = async (distance: number, end: 'touchEnd' | 'touchCancel' = 'touchEnd') => {
     const box = await bounds(handle)
@@ -189,15 +252,13 @@ test('dragging the mobile handle snaps back or dismisses without losing the filt
       type: 'touchMove',
       touchPoints: [{ x, y: y + distance }],
     })
-    assert.ok((await bounds(filter)).y > start.y + 8)
+    assert.ok((await bounds(filter)).y > startY + 8)
     await touch.send('Input.dispatchTouchEvent', { type: end, touchPoints: [] })
   }
   await drag(16)
-  await handle.click({ trial: true })
-  assert.ok(Math.abs((await bounds(filter)).y - start.y) < 1)
+  assert.ok(Math.abs((await settledY()) - startY) < 1)
   await drag(120, 'touchCancel')
-  await handle.click({ trial: true })
-  assert.ok(Math.abs((await bounds(filter)).y - start.y) < 1)
+  assert.ok(Math.abs((await settledY()) - startY) < 1)
   await drag(120)
   await filter.waitFor({ state: 'hidden' })
   await toggle.and(page.locator(':focus')).waitFor()

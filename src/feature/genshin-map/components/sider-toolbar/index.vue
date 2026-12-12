@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useEventListener } from '@vueuse/core'
+import { useEventListener, usePrevious } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import '@/styles/map-menu.css'
 import RegularChromeClose from '@/ui/g-icons/regular-chrome-close.vue'
@@ -13,6 +13,7 @@ const { t } = useI18n()
 const slots = useSlots()
 const id = useId()
 const activeMenu = ref<MenuKey | null>(null)
+const previousMenu = usePrevious(activeMenu)
 const settingsOpened = ref(false)
 const toolbar = useTemplateRef('toolbar')
 const drag = ref<number | null>(null)
@@ -55,7 +56,11 @@ useEventListener(window, 'keydown', (event) => {
 </script>
 
 <template>
-  <div ref="toolbar" class="sider-toolbar map-menu-theme" :class="{ 'is-open': activeMenu }">
+  <div
+    ref="toolbar"
+    class="sider-toolbar map-menu-theme"
+    :class="{ 'is-open': activeMenu, 'is-switching': activeMenu && previousMenu }"
+  >
     <nav class="sider-nav" :aria-label="t('map.menu')">
       <div class="nav-track" :style="{ '--count': menuItems.length }">
         <Transition name="highlight">
@@ -86,7 +91,10 @@ useEventListener(window, 'keydown', (event) => {
         :inert="key !== activeMenu"
         :aria-label="t(key)"
         class="sider-panel"
-        :class="[`sider-panel--${key}`, { dragging: key === activeMenu && drag !== null }]"
+        :class="[
+          `sider-panel--${key}`,
+          { dragging: key === activeMenu && drag !== null, leaving: key === previousMenu },
+        ]"
         :style="key === activeMenu && drag !== null ? { '--pull': `${drag}px` } : undefined"
       >
         <header class="sider-panel-header">
@@ -216,11 +224,17 @@ useEventListener(window, 'keydown', (event) => {
   transform: translate(var(--away-x), var(--away-y));
 }
 
-.is-open .sider-panel[inert] {
-  transform: translateY(14px);
-}
 .sider-panel:not([inert]) {
   z-index: 1;
+}
+
+/* Panels follow the navigation order. Keep each one on its side of the active panel. */
+.is-open .sider-panel[inert] {
+  --switch-offset: -32px;
+  transform: translateY(var(--switch-offset));
+}
+.sider-panel:not([inert]) ~ .sider-panel[inert] {
+  --switch-offset: 32px;
 }
 
 .sider-panel-header {
@@ -323,6 +337,9 @@ useEventListener(window, 'keydown', (event) => {
     inline-size: min(100%, 30rem);
     align-self: end;
   }
+  .is-open .sider-panel[inert] {
+    transform: translateX(var(--switch-offset));
+  }
   .sider-panel--filter,
   .sider-panel--setting {
     max-block-size: min(100%, var(--map-menu-panel-limit, 66.667dvh));
@@ -381,24 +398,46 @@ useEventListener(window, 'keydown', (event) => {
   .highlight-leave-active {
     transition-duration: 145ms;
   }
-  .sider-panel:not(.dragging) {
+  .sider-panel:not([inert], .dragging) {
     transition:
       opacity 200ms var(--menu-ease),
       transform 400ms cubic-bezier(0.2, 1.08, 0.32, 1);
   }
-  .sider-panel[inert] {
+  .is-switching .sider-panel:not([inert], .dragging) {
+    transition:
+      opacity 260ms cubic-bezier(0.33, 0, 0.3, 1),
+      transform 360ms cubic-bezier(0.25, 0.65, 0.3, 1);
+  }
+  /* Unrelated hidden panels must change sides immediately, even during rapid switches. */
+  .sider-panel.leaving {
     transition:
       opacity 155ms cubic-bezier(0.4, 0, 0.8, 0.3),
       transform 200ms cubic-bezier(0.47, 0, 0.75, 0.4),
       visibility 0s 200ms;
+  }
+  .is-switching .sider-panel.leaving {
+    transition:
+      opacity 180ms ease-in-out,
+      transform 200ms ease-out,
+      visibility 0s 200ms;
+  }
+  /* Stagger the titles so they never read as a single line during a horizontal switch. */
+  .is-open .sider-panel-header h2 {
+    transition: opacity 150ms 75ms var(--menu-ease);
+  }
+  .is-open [inert] > .sider-panel-header h2 {
+    opacity: 0;
+    transition: opacity 75ms ease-in;
   }
   .sider-panel-body {
     transition:
       opacity 220ms 55ms var(--menu-ease),
       transform 340ms 40ms var(--menu-ease);
   }
-  [inert] > .sider-panel-body {
+  .sider-toolbar:not(.is-open) [inert] > .sider-panel-body {
     transform: translateY(7px);
+  }
+  [inert] > .sider-panel-body {
     opacity: 0;
     transition: opacity 115ms var(--menu-ease);
   }
