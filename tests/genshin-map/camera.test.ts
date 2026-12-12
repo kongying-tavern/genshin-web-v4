@@ -53,6 +53,8 @@ test('a scene sets bounds and its offset center, same area updates preserve the 
     [4096, 4096],
   ])
   assert.equal(scene.controller.scrollZoom, false)
+  assert.equal(scene.controller.doubleClickZoom, false)
+  assert.equal(scene.controller.doubleClickDragZoom, false)
   assert.deepEqual(camera.getSnapshot(), { target: [125, 160], zoom: -1 })
   assert.equal(commands.length, 0)
 

@@ -76,6 +76,9 @@ export class MapCamera {
         touchRotate: false,
         inertia: 500,
         scrollZoom: false,
+        // 两种双击手势都会让 Deck 等待约 300 ms 才派发单击。
+        doubleClickZoom: false,
+        doubleClickDragZoom: false,
         maxBounds: bounds,
       },
     }

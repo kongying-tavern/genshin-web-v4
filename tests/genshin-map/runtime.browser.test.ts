@@ -56,7 +56,8 @@ test('real Deck renders tiles, replaces placeholders, picks markers and disposes
     () => JSON.parse(document.querySelector('main')!.dataset.mapState!).hoveredMarkerId === 'gem',
   )
   await canvas.click({ position: { x: 160, y: 128 } })
-  await page.waitForFunction(() => window.fixture.click?.marker.id === 'gem')
+  // A single click should reach the marker callback without waiting for a second tap.
+  assert.equal(await page.evaluate(() => window.fixture.click?.marker.id), 'gem')
 
   await page.evaluate(() => {
     const { map, scene } = window.fixture
