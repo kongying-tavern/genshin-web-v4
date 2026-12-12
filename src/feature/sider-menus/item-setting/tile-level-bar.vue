@@ -33,7 +33,7 @@ const coverage = computed(() => (props.total ? (100 * (props.loaded ?? 0)) / pro
   --square: calc(var(--pitch) - clamp(1px, var(--pitch) / 6, 2px));
   width: 100%;
   height: var(--bar-height);
-  background: linear-gradient(to right, var(--color-brand-6) var(--coverage), var(--gl-3) 0);
+  background: color-mix(in oklab, var(--menu-muted) 34%, var(--menu-paper));
   mask-image:
     repeating-linear-gradient(
       to right,
@@ -46,5 +46,18 @@ const coverage = computed(() => (props.total ? (100 * (props.loaded ?? 0)) / pro
       transparent var(--square) var(--pitch)
     );
   mask-composite: intersect;
+}
+.tile-level-bar::before {
+  content: '';
+  display: block;
+  height: 100%;
+  background: var(--menu-accent);
+  transform-origin: left;
+  scale: var(--coverage) 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tile-level-bar::before {
+    transition: scale 260ms var(--menu-ease);
+  }
 }
 </style>

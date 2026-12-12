@@ -92,7 +92,7 @@ onMounted(() => {
     <canvas ref="canvas" />
     <SiderToolbar>
       <template #filter>
-        <ItemFilter v-model:area-code="areaCode" />
+        <ItemFilter :area-code="areaCode || tileset.id" @update:area-code="areaCode = $event" />
       </template>
       <template #locale>
         <ItemLocale />
@@ -106,6 +106,6 @@ onMounted(() => {
 
 <style scoped>
 .map-root {
-  container: genshin-map / inline-size;
+  container: genshin-map / size;
 }
 </style>

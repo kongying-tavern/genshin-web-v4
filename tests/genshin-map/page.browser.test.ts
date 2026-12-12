@@ -112,6 +112,148 @@ async function setVisualViewport(page: Page, size?: { height: number; offsetTop:
   }, size)
 }
 
+test('map panels animate both ways and stay interactive after an interrupted switch', async (t) => {
+  const { page, errors } = await openMapPage(t)
+  const nav = page.getByRole('navigation', { name: '地图菜单' })
+  const toggle = nav.getByRole('button', { name: '过滤', exact: true })
+  const locale = nav.getByRole('button', { name: '语言', exact: true })
+  const panel = page.locator(`[id="${await toggle.getAttribute('aria-controls')}"]`)
+  const localePanel = page.locator(`[id="${await locale.getAttribute('aria-controls')}"]`)
+  const search = panel.getByRole('textbox', { name: '搜索物品' })
+
+  // Inspect the transition in the browser, before Playwright waits for a stable panel.
+  const toggleAndReadMotion = () =>
+    toggle.evaluate(async (button: HTMLButtonElement) => {
+      const panel = document.getElementById(button.getAttribute('aria-controls')!)!
+      button.click()
+      await Promise.resolve()
+      await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
+      const motion = panel
+        .getAnimations()
+        .find(
+          (animation) =>
+            animation instanceof CSSTransition && animation.transitionProperty === 'transform',
+        )
+      return { inert: panel.inert, easing: motion?.effect?.getTiming().easing }
+    })
+
+  const opening = await toggleAndReadMotion()
+  assert.equal(opening.inert, false)
+  assert.match(opening.easing ?? '', /^cubic-bezier\(/)
+  await search.click({ trial: true })
+  const closing = await toggleAndReadMotion()
+  assert.equal(closing.inert, true)
+  assert.match(closing.easing ?? '', /^cubic-bezier\(/)
+
+  await locale.press('Enter')
+  await toggle.press('Enter')
+  assert.equal(await localePanel.evaluate((element) => element.hasAttribute('inert')), true)
+  await search.click()
+  assert.equal(await nav.locator('[aria-expanded=true]').count(), 1)
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+  await localePanel.waitFor({ state: 'hidden' })
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'hidden' })
+  await toggle.and(page.locator(':focus')).waitFor()
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  assert.deepEqual(await toggleAndReadMotion(), { inert: false, easing: undefined })
+  assert.deepEqual(await toggleAndReadMotion(), { inert: true, easing: undefined })
+  assert.deepEqual(errors, [])
+})
+
+test('dragging the mobile handle snaps back or dismisses without losing the filter', async (t) => {
+  const { page, errors } = await openMapPage(t)
+  await page.setViewportSize({ width: 375, height: 700 })
+  const touch = await page.context().newCDPSession(page)
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+  const toggle = page.getByRole('button', { name: '过滤', exact: true })
+  const filter = page.getByRole('region', { name: '过滤', exact: true })
+  const handle = filter.locator('button[data-panel-handle]')
+  const search = filter.getByRole('textbox', { name: '搜索物品' })
+  const mint = filter.getByRole('option', { name: 'Mint', exact: true })
+  const expected = { markerCount: 1, camera: { target: [120, 230] as const, zoom: 1 } }
+  await toggle.click()
+  await search.fill('mint')
+  await mint.click()
+  await waitForState(page, expected)
+  const start = await bounds(filter)
+
+  const drag = async (distance: number, end: 'touchEnd' | 'touchCancel' = 'touchEnd') => {
+    const box = await bounds(handle)
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x, y: y + distance }],
+    })
+    assert.ok((await bounds(filter)).y > start.y + 8)
+    await touch.send('Input.dispatchTouchEvent', { type: end, touchPoints: [] })
+  }
+  await drag(16)
+  await handle.click({ trial: true })
+  assert.ok(Math.abs((await bounds(filter)).y - start.y) < 1)
+  await drag(120, 'touchCancel')
+  await handle.click({ trial: true })
+  assert.ok(Math.abs((await bounds(filter)).y - start.y) < 1)
+  await drag(120)
+  await filter.waitFor({ state: 'hidden' })
+  await toggle.and(page.locator(':focus')).waitFor()
+  await toggle.click()
+  await handle.click({ trial: true })
+  assert.equal(await search.inputValue(), 'mint')
+  assert.equal(await mint.getAttribute('aria-selected'), 'true')
+  await waitForState(page, expected)
+  await touch.detach()
+  assert.deepEqual(errors, [])
+})
+
+test('the default area, selected items and locale work across compact layouts', async (t) => {
+  const { page, origin, errors } = await openMapPage(t)
+  await page.goto(`${origin}/map`)
+  await waitForState(page, { ready: true, areaId: mondstadt, atlasReady: true })
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' })
+  await page.setViewportSize({ width: 320, height: 568 })
+  const nav = page.getByRole('navigation')
+  await nav.getByRole('button', { name: '过滤' }).click()
+  const panel = page.getByRole('region', { name: '过滤' })
+  const items = panel.getByRole('listbox', { name: '物品' })
+  const selected = panel.getByRole('button', { name: /已选物品/ })
+  const clear = panel.getByRole('button', { name: '清空选择' })
+  assert.equal(await clear.isDisabled(), true)
+  await panel.getByRole('button', { name: 'Items' }).press('Enter')
+  await items.getByRole('option', { name: 'Mint' }).click()
+  await waitForState(page, { markerCount: 1 })
+  const search = panel.getByRole('textbox')
+  await search.fill('Lotus')
+  await items.getByRole('option', { name: 'Lotus' }).click()
+  await waitForState(page, { markerCount: 2 })
+  await panel.getByRole('button', { name: '清除搜索' }).click()
+  assert.equal(await search.inputValue(), '')
+  await selected.click()
+  assert.equal(await selected.getAttribute('aria-pressed'), 'true')
+  assert.deepEqual(await items.getByRole('option').allTextContents(), ['Mint', 'Lotus'])
+
+  await page.setViewportSize({ width: 760, height: 360 })
+  const rail = await bounds(nav)
+  assert.ok((await bounds(panel)).x >= rail.x + rail.width)
+  await clear.click()
+  await waitForState(page, { markerCount: 0 })
+  await panel.getByText('还没有选择物品').waitFor()
+  await selected.click()
+  await items.getByRole('option', { name: 'Mint' }).waitFor()
+
+  await nav.getByRole('button', { name: '语言' }).click()
+  const locale = page.getByRole('region', { name: '语言' })
+  await locale.getByRole('textbox').fill('en-US')
+  await locale.getByRole('option', { name: /English/ }).click()
+  await nav.getByRole('button', { name: 'Filter' }).click()
+  await page.getByRole('textbox', { name: 'Search items' }).waitFor()
+  assert.deepEqual(errors, [])
+})
+
 test('the map menu preserves filter and camera state across layouts and closes one layer at a time', async (t) => {
   const { page, errors } = await openMapPage(t)
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -122,7 +264,7 @@ test('the map menu preserves filter and camera state across layouts and closes o
   const filterButton = nav.getByRole('button', { name: '过滤', exact: true })
   const localeButton = nav.getByRole('button', { name: '语言', exact: true })
   const close = filter.getByRole('button', { name: '关闭', exact: true })
-  const search = filter.getByPlaceholder('搜索物品...')
+  const search = filter.getByRole('textbox', { name: '搜索物品' })
   const mint = filter.getByRole('option', { name: 'Mint', exact: true })
   const areaButton = filter.getByRole('button', { name: /City/ })
   const cancel = filter.getByRole('button', { name: '取消', exact: true })
@@ -252,9 +394,10 @@ test('the map menu preserves filter and camera state across layouts and closes o
   const beforePinch = await readCamera()
   assert.ok(beforePinch)
   const session = await page.context().newCDPSession(page)
+  // Chromium places fingers above and below the center. Keep both on the exposed map.
   await session.send('Input.synthesizePinchGesture', {
     x: 190,
-    y: 85,
+    y: (await bounds(filter)).y / 2,
     scaleFactor: 1.5,
     gestureSourceType: 'touch',
   })

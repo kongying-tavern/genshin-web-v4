@@ -171,66 +171,39 @@ function onAction() {
 </template>
 
 <style scoped>
-.tile-card {
-  display: grid;
-  container-type: inline-size;
-  gap: 12px;
-  margin: 12px 8px 0;
-  padding: 14px;
-  border: 1px solid var(--gl-2);
-  border-radius: 10px;
-  background: var(--gl-0);
-  color: var(--gl-8);
-  font-size: 13px;
-  white-space: normal;
-}
 .tile-header {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
-}
-.tile-header h2 {
-  font-size: 15px;
-  font-weight: 650;
-}
-@container (max-width: 15rem) {
-  .tile-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    min-height: 36px;
-  }
-  .tile-header h2 {
-    line-height: 18px;
-  }
+  margin-block: -4px;
 }
 .tile-action,
 .tile-scope select {
-  border: 1px solid var(--gl-2);
-  border-radius: 6px;
-  color: var(--gl-8);
+  min-height: 40px;
+  border-radius: 10px;
+  color: inherit;
   font: inherit;
-}
-.tile-action {
-  padding: 5px 12px;
-  background: var(--color-brand-1);
-  color: var(--color-brand-8);
-  font-weight: 600;
   cursor: pointer;
 }
-.tile-action:enabled:hover {
-  background: var(--color-brand-2);
+.tile-action {
+  padding: 6px 12px;
+  background: var(--menu-tint);
+  color: var(--menu-accent);
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .tile-action:enabled:hover {
+    background: color-mix(in oklab, var(--menu-accent) 12%, var(--menu-tint));
+  }
+  .tile-scope select:enabled:hover {
+    border-color: var(--menu-accent);
+  }
 }
 .tile-action:disabled {
-  background: var(--gl-1);
-  color: var(--gl-6);
+  background: var(--menu-paper);
+  color: var(--menu-muted);
   cursor: default;
-}
-.tile-action:focus-visible,
-.tile-scope select:focus-visible {
-  outline: 2px solid var(--color-brand-6);
-  outline-offset: 2px;
 }
 .tile-scope {
   display: grid;
@@ -240,21 +213,21 @@ function onAction() {
 }
 .tile-scope select {
   width: 100%;
-  height: 30px;
-  padding: 5px;
-  background: var(--gl-0);
+  padding: 4px 8px;
+  border: 1px solid var(--menu-line);
+  background: var(--menu-surface);
   text-overflow: ellipsis;
 }
 .scope-skeleton {
-  height: 30px;
+  height: 40px;
 }
 .tile-chart {
   display: grid;
-  grid-template-columns: 1fr auto minmax(5.5em, auto);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: 6px;
-  background: var(--gl-1);
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--menu-paper);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -267,7 +240,7 @@ function onAction() {
   text-align: end;
 }
 .chart-labels {
-  color: var(--gl-6);
+  color: var(--menu-muted);
 }
 .chart-labels :first-child,
 .level-zoom {
@@ -288,7 +261,7 @@ function onAction() {
   grid-template-columns: 1fr auto;
   align-items: baseline;
   gap: 2px 8px;
-  color: var(--gl-7);
+  color: var(--menu-ink);
   font-variant-numeric: tabular-nums;
 }
 .summary-bytes,
@@ -296,21 +269,21 @@ function onAction() {
   text-align: end;
 }
 .summary-bytes {
-  color: var(--color-brand-8);
+  color: var(--menu-accent);
   font-size: 15px;
 }
 .summary-count,
 .summary-percent,
 .tile-status {
-  color: var(--gl-6);
+  color: var(--menu-muted);
   font-size: 12px;
 }
 .tile-status {
-  min-height: 2lh;
+  min-height: 1lh;
 }
 .skeleton {
   border-radius: 4px;
-  background: var(--gl-2);
+  background: var(--menu-line);
   color: transparent;
   user-select: none;
 }
@@ -332,6 +305,9 @@ function onAction() {
   justify-self: start;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .tile-scope select {
+    transition: border-color 200ms var(--menu-ease);
+  }
   .skeleton {
     animation: tile-pulse 1.4s ease-in-out infinite alternate;
   }

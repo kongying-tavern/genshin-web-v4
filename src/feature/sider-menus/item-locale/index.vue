@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { ListboxContent, ListboxItem, ListboxRoot } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 import { useSettingStore } from '@/stores/setting'
+import { RegularSearch } from '@/ui/g-icons'
 
 const settings = useSettingStore()
 const { t } = useI18n({ useScope: 'global' })
@@ -28,40 +30,45 @@ const visibleLocales = computed(() => {
 </script>
 
 <template>
-  <div class="locale-menu mx-2">
-    <div class="locale-search">
+  <div class="locale-menu">
+    <label class="menu-search">
+      <RegularSearch class="size-4 shrink-0" aria-hidden="true" />
       <input
-        id="locale-search"
         v-model="searchQuery"
-        class="locale-search-input"
         type="text"
         inputmode="search"
         autocomplete="off"
         spellcheck="false"
+        :aria-label="t('sider.locale.search.placeholder')"
         :placeholder="t('sider.locale.search.placeholder')"
       />
-    </div>
-
-    <div class="locale-list" role="listbox" :aria-label="t('locale')">
-      <button
-        v-for="item in visibleLocales"
-        :key="item.value"
-        class="locale-item"
-        :class="{ 'is-selected': item.value === settings.locale }"
-        type="button"
-        role="option"
-        :aria-selected="item.value === settings.locale"
-        :disabled="!canEdit"
-        @click="settings.set('app.locale', item.value)"
-      >
-        <span class="locale-item-label">{{ item.label }}</span>
-        <span class="locale-item-value">{{ item.value }}</span>
-      </button>
-
-      <div v-if="visibleLocales.length === 0" class="locale-empty">
-        {{ t('sider.locale.list.empty') }}
-      </div>
-    </div>
+    </label>
+    <ListboxRoot :model-value="settings.locale" :disabled="!canEdit">
+      <ListboxContent class="locale-list" :aria-label="t('locale')">
+        <ListboxItem
+          v-for="item in visibleLocales"
+          :key="item.value"
+          :value="item.value"
+          class="locale-item"
+          @select.prevent="settings.set('app.locale', item.value)"
+        >
+          <span :lang="item.value">{{ item.label }}</span>
+          <span class="locale-code">{{ item.value }}</span>
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <path
+              d="m3 9 4 4 8-8"
+              stroke="currentColor"
+              stroke-width="2.25"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </ListboxItem>
+        <p v-if="!visibleLocales.length" role="status" class="locale-empty">
+          {{ t('sider.locale.list.empty') }}
+        </p>
+      </ListboxContent>
+    </ListboxRoot>
     <button
       type="button"
       class="locale-reset"
@@ -76,134 +83,97 @@ const visibleLocales = computed(() => {
 
 <style scoped>
 .locale-menu {
-  --text-color: light-dark(hsl(215, 18%, 22%), hsl(0, 0%, 92%));
-  --subtle-text-color: light-dark(hsl(215, 10%, 40%), hsl(0, 0%, 70%));
-  --border-color: light-dark(hsl(0, 0%, 86%), hsl(0, 0%, 28%));
-  --control-bg: light-dark(hsl(0, 0%, 100%), hsl(227, 18%, 18%));
-  --control-bg-hover: light-dark(hsl(0, 0%, 98%), hsl(227, 18%, 20%));
-  --item-hover-bg: light-dark(hsl(0, 0%, 94%), hsl(227, 18%, 24%));
-  --item-active-bg: light-dark(hsl(0, 0%, 90%), hsl(227, 18%, 28%));
-  --item-selected-bg: light-dark(hsl(212, 90%, 92%), hsl(212, 55%, 30%));
-  --focus-ring: light-dark(hsl(212, 95%, 55%), hsl(212, 95%, 65%));
-  --radius: 6px;
-  --item-h: 36px;
-
-  color: var(--text-color);
-  font-size: 14px;
-}
-
-.locale-label {
-  display: block;
-  margin: 8px 0 6px;
-  font-size: 12px;
-  color: var(--subtle-text-color);
-  user-select: none;
-}
-
-.locale-search {
-  display: flex;
-}
-
-.locale-search-input {
-  width: 100%;
-  height: 34px;
-  padding: 0 10px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border-color);
-  background: var(--control-bg);
-  color: var(--text-color);
-  font-size: 16px;
-  outline: none;
-}
-
-.locale-search-input::placeholder {
-  color: color-mix(in oklab, var(--subtle-text-color) 75%, transparent);
-}
-
-.locale-search-input:hover {
-  background: var(--control-bg-hover);
-}
-
-.locale-search-input:focus-visible {
-  box-shadow: 0 0 0 2px color-mix(in oklab, var(--focus-ring) 35%, transparent);
-  border-color: color-mix(in oklab, var(--focus-ring) 70%, var(--border-color));
-}
-
-.locale-list {
-  margin-top: 10px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius);
-  background: var(--control-bg);
-  overflow: auto;
-  max-height: 280px;
-  padding: 4px;
-
-  content-visibility: auto;
-  contain-intrinsic-size: 280px;
-}
-
-.locale-item {
-  width: 100%;
-  height: var(--item-h);
-  padding: 0 10px;
-  border-radius: 4px;
-  border: 0;
-  background: transparent;
-  color: var(--text-color);
   display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
+  flex: none;
   gap: 10px;
-  cursor: pointer;
-  user-select: none;
-  text-align: left;
 }
-
-.locale-item:hover {
-  background: var(--item-hover-bg);
+.locale-list {
+  display: grid;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 14px;
+  background: var(--menu-surface);
+  box-shadow: 0 1px 3px rgb(20 27 41 / 6%);
 }
-
-.locale-item:active {
-  background: var(--item-active-bg);
-}
-
-.locale-item.is-selected {
-  background: var(--item-selected-bg);
-}
-
-.locale-item:focus-visible {
-  outline: 2px solid color-mix(in oklab, var(--focus-ring) 55%, transparent);
-  outline-offset: 1px;
-}
-
-.locale-item-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.locale-item-value {
-  font-size: 12px;
-  color: var(--subtle-text-color);
-}
-
-.locale-empty {
-  height: var(--item-h);
+.locale-item {
   display: flex;
   align-items: center;
-  padding: 0 10px;
-  color: var(--subtle-text-color);
-  user-select: none;
+  gap: 12px;
+  min-height: 50px;
+  padding-inline: 13px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
 }
-
+.locale-code {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--menu-muted);
+}
+.locale-item svg {
+  opacity: 0;
+  transform: scale(0.4);
+}
+.locale-item[aria-selected='true'] {
+  background: var(--menu-tint);
+  color: var(--menu-accent);
+}
+.locale-item[aria-selected='true'] svg {
+  opacity: 1;
+  transform: scale(1);
+}
+.locale-empty {
+  padding: 20px 10px;
+  text-align: center;
+  color: var(--menu-muted);
+}
 .locale-reset {
-  margin-top: 8px;
-  font-size: 12px;
+  justify-self: center;
+  min-height: 44px;
+  padding-inline: 12px;
+  margin-block: -5px;
+  border-radius: 10px;
+  color: var(--menu-accent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
 }
-
-.locale-menu button:disabled {
+.locale-reset:disabled,
+.locale-item[data-disabled] {
+  color: var(--menu-muted);
   cursor: default;
-  opacity: 0.55;
+}
+.locale-item:focus-visible,
+.locale-reset:focus-visible {
+  outline: 2px solid var(--menu-accent);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .locale-reset:enabled:hover {
+    background: var(--menu-tint);
+  }
+  .locale-item[aria-selected='false']:hover {
+    background: var(--menu-paper);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .locale-item,
+  .locale-reset {
+    transition:
+      color 180ms var(--menu-ease),
+      background 210ms var(--menu-ease),
+      transform 220ms var(--menu-spring);
+  }
+  .locale-item:active,
+  .locale-reset:enabled:active {
+    transform: scale(0.97);
+  }
+  .locale-item svg {
+    transition:
+      opacity 140ms var(--menu-ease),
+      transform 300ms var(--menu-spring);
+  }
 }
 </style>

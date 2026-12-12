@@ -14,13 +14,8 @@ defineProps<AreaSelectItemProps>()
 
 <template>
   <div
-    v-bind="$attrs"
-    class="area-select-item"
-    :class="[
-      'h-12 flex items-center gap-2 px-3 cursor-pointer',
-      'outline-none transition-colors',
-      selected ? 'is-selected font-bold' : '',
-    ]"
+    class="area-select-item h-12 flex items-center gap-2 px-2 cursor-pointer"
+    :class="{ 'is-selected font-bold': selected }"
   >
     <div class="size-6 shrink-0 rounded overflow-hidden relative">
       <div
@@ -35,57 +30,33 @@ defineProps<AreaSelectItemProps>()
         <slot name="fallbackIcon" />
       </div>
     </div>
-    <span class="text-sm truncate">{{ area.name }}</span>
+    <span class="text-sm line-clamp-2 leading-tight" :title="area.name">{{ area.name }}</span>
   </div>
 </template>
 
-<style lang="css" scoped>
-@property --percentage {
-  syntax: '<percentage>';
-  inherits: false;
-  initial-value: 100%;
-}
-@property --bg-from {
-  syntax: '<color>';
-  inherits: false;
-  initial-value: transparent;
-}
-@property --bg-to {
-  syntax: '<color>';
-  inherits: false;
-  initial-value: transparent;
-}
-
+<style scoped>
 .area-select-item {
-  --percentage: 0%;
-  --pa: calc(50% - 0.5 * var(--percentage));
-  --pb: calc(50% + 0.5 * var(--percentage));
-  --bg-from: transparent;
-  --bg-to: transparent;
-  background: linear-gradient(
-    to bottom,
-    var(--bg-from) var(--pa),
-    var(--bg-to) var(--pa),
-    var(--bg-to) var(--pb),
-    var(--bg-from) var(--pb)
-  );
-  transition:
-    --bg-from ease 150ms,
-    --bg-to ease 150ms,
-    --percentage ease 150ms;
+  border-radius: 10px;
+  margin-inline: 3px;
 }
-
 .area-select-item.is-selected {
-  --bg-from: var(--color-brand-1);
-  --bg-to: var(--color-brand-1);
-  --percentage: 100%;
-  color: var(--color-brand-6);
+  background: var(--menu-tint);
+  color: var(--menu-accent);
 }
-.area-select-item:not(.is-selected):hover {
-  --percentage: 100%;
-  --bg-to: var(--gl-1);
+@media (hover: hover) {
+  .area-select-item:not(.is-selected):hover {
+    background: color-mix(in oklab, var(--menu-line) 50%, transparent);
+  }
 }
-.area-select-item:not(.is-selected):active {
-  --bg-to: var(--gl-2);
+@media (prefers-reduced-motion: no-preference) {
+  .area-select-item {
+    transition:
+      background 220ms var(--menu-ease),
+      color 220ms var(--menu-ease),
+      transform 260ms var(--menu-spring);
+  }
+  .area-select-item:active {
+    transform: scale(0.95);
+  }
 }
 </style>

@@ -50,71 +50,73 @@ const options = [
 
 <style scoped>
 .debug-card {
-  display: grid;
-  gap: 8px;
-  margin: 12px 8px 0;
-  padding: 14px;
-  border: 1px solid var(--gl-2);
-  border-radius: 10px;
-  background: var(--gl-0);
-  color: var(--gl-8);
-  font-size: 13px;
-  white-space: normal;
+  --section-gap: 0;
+  --section-bottom: 6px;
 }
 .debug-card h2 {
-  font-size: 15px;
-  font-weight: 650;
+  margin-bottom: 6px;
+}
+.debug-card > div + div {
+  border-top: 1px solid var(--menu-line);
 }
 .debug-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 28px;
+  min-height: 44px;
 }
 .debug-row label {
   flex: 1;
+  padding-block: 10px;
   cursor: pointer;
-}
-.reset {
-  font-size: 12px;
-  color: var(--gl-7);
-  cursor: pointer;
-}
-.reset:hover {
-  text-decoration: underline;
 }
 .switch {
+  position: relative;
   display: inline-flex;
   align-items: center;
   flex: none;
-  width: 36px;
-  height: 22px;
-  padding: 2px;
-  border: 1px solid var(--gl-5);
-  border-radius: 12px;
-  background: var(--gl-1);
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 13px;
+  background: var(--gl-4);
   cursor: pointer;
 }
+.switch::before {
+  content: '';
+  position: absolute;
+  inset: -9px 0;
+}
 .thumb {
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  background: var(--gl-7);
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 24%);
 }
 .switch[data-state='checked'] {
-  justify-content: flex-end;
-  background: var(--color-brand-6);
-  border-color: var(--color-brand-6);
+  background: var(--menu-accent);
 }
 .switch[data-state='checked'] .thumb {
-  background: var(--gl-0);
+  transform: translateX(18px);
 }
 .switch:disabled {
   opacity: 0.55;
   cursor: default;
 }
-.debug-row button:focus-visible {
-  outline: 2px solid var(--color-brand-6);
-  outline-offset: 2px;
+@media (hover: hover) {
+  .switch:enabled:hover {
+    box-shadow: 0 0 0 4px var(--menu-tint);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .thumb {
+    transition:
+      transform 320ms var(--menu-spring),
+      scale 180ms var(--menu-ease);
+  }
+  .switch:enabled:active .thumb {
+    scale: 1.14 0.9;
+  }
 }
 </style>

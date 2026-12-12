@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { useEventListener } from '@vueuse/core'
+import { useI18n } from 'vue-i18n'
 import type { AreaVo } from '@/api/services/main/globals'
-import { useIcon } from '@/hooks/use-icon'
-import { RegularLocation } from '@/ui/g-icons'
+import { RegularChevronRight } from '@/ui/g-icons'
 import AreaSelectPanel from './area-select-panel.vue'
+import { useAreaIcon } from './use-area-icon'
 
 const isExpanded = defineModel<boolean>('expanded', { default: false })
 const selectedAreaCode = defineModel<string | undefined>('modelValue', {
@@ -18,11 +19,14 @@ const props = defineProps<{
   selectedChild?: AreaVo
 }>()
 
+const { t } = useI18n()
 const panelId = useId()
 const areaSelect = useTemplateRef('areaSelect')
 const trigger = useTemplateRef<HTMLButtonElement>('trigger')
-const { url: childIconUrl } = useIcon(computed(() => props.selectedChild?.iconId))
-const { url: parentIconUrl } = useIcon(computed(() => props.selectedParent?.iconId))
+const getAreaIcon = useAreaIcon()
+const areaIcon = computed(
+  () => getAreaIcon(props.selectedChild) ?? getAreaIcon(props.selectedParent),
+)
 
 const collapse = async () => {
   isExpanded.value = false
@@ -43,7 +47,7 @@ useEventListener(document, 'keydown', (event) => {
     return
   }
   const button = trigger.value
-  if (!button?.getClientRects().length || button.closest('[inert]')) return
+  if (!button?.getClientRects().length || areaSelect.value?.closest('[inert]')) return
 
   const scope = button.closest('[data-genshin-map]') ?? areaSelect.value
   const target = event.target
@@ -62,58 +66,50 @@ const handleSelectChild = (area: AreaVo) => {
 </script>
 
 <template>
-  <div ref="areaSelect" class="shrink-0 select-none text-[--gl-7]">
-    <!-- 回显态 -->
+  <div ref="areaSelect" class="area-select">
     <button
       ref="trigger"
       type="button"
-      class="flex min-h-11 w-full items-center gap-2 rounded-xl px-2 text-left hover:bg-[--gl-0] active:bg-[--gl-2] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[--color-brand-5]"
+      class="area-trigger"
       :aria-expanded="isExpanded"
       :aria-controls="panelId"
-      :tabindex="isExpanded ? -1 : undefined"
+      :inert="isExpanded"
       @click="toggle"
     >
-      <!-- 子地区图标 -->
-      <span
-        class="relative size-8 shrink-0 overflow-hidden rounded-lg bg-[--gl-1]"
-        aria-hidden="true"
-      >
+      <span class="area-icon" aria-hidden="true">
         <span
-          v-if="childIconUrl || parentIconUrl"
-          class="absolute inset-0 bg-current"
-          :style="{
-            mask: `url(${childIconUrl ?? parentIconUrl})`,
-            maskSize: 'contain',
-          }"
+          v-if="areaIcon"
+          class="size-7 bg-current"
+          :style="{ mask: `url(${areaIcon}) center / contain no-repeat` }"
         />
-        <span v-else class="absolute inset-0 flex items-center justify-center">
-          <RegularLocation class="size-5" />
-        </span>
+        <svg
+          v-else
+          width="21"
+          height="21"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+        >
+          <path d="M19.5 10c0 5.3-7.5 12-7.5 12S4.5 15.3 4.5 10a7.5 7.5 0 1 1 15 0Z" />
+          <circle cx="12" cy="10" r="2.75" />
+        </svg>
       </span>
-
-      <!-- 文本信息 -->
-      <span class="min-w-0 flex-1">
-        <span class="block truncate text-sm font-semibold">
-          <template v-if="selectedParent && selectedChild">
-            <span>
-              {{ selectedParent.name }}
-            </span>
-            <span class="mx-1 font-normal">|</span>
-            <span>
-              {{ selectedChild.name }}
-            </span>
-          </template>
-          <template v-else>
-            <span class="font-normal">选择地区</span>
-          </template>
-        </span>
-        <span class="block truncate text-xs">
-          {{ selectedChild?.code ?? '---' }}
-        </span>
+      <span class="area-name truncate" :title="selectedChild?.name">
+        <template v-if="selectedChild">
+          <span
+            v-if="selectedParent && selectedParent.name !== selectedChild.name"
+            class="area-parent"
+          >
+            {{ selectedParent.name }} <RegularChevronRight class="size-3" aria-hidden="true" />
+          </span>
+          {{ selectedChild.name }}
+        </template>
+        <template v-else>{{ t('sider.filter.area.select') }}</template>
       </span>
+      <span class="change-area">{{ t('sider.filter.area.change') }}</span>
+      <RegularChevronRight class="area-arrow size-3.5 shrink-0" aria-hidden="true" />
     </button>
-
-    <!-- 选择态 -->
     <AreaSelectPanel
       :id="panelId"
       :open="isExpanded"
@@ -126,3 +122,109 @@ const handleSelectChild = (area: AreaVo) => {
     />
   </div>
 </template>
+
+<style scoped>
+.area-select {
+  flex: none;
+  padding-bottom: 9px;
+}
+
+.area-trigger {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 48px;
+  padding: 4px 12px 4px 6px;
+  border-radius: 12px;
+  color: var(--menu-ink);
+  cursor: pointer;
+  background: color-mix(in oklab, var(--menu-line) 45%, transparent);
+}
+
+.area-trigger:focus-visible {
+  outline: 2px solid var(--menu-accent);
+}
+.area-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--menu-accent);
+  background: var(--menu-surface);
+  box-shadow: 0 1px 3px #11244213;
+}
+
+.area-name {
+  margin-right: auto;
+  font-size: 16px;
+  font-weight: 650;
+}
+.area-parent {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 4px;
+  color: var(--menu-muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+.change-area {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--menu-accent);
+}
+.area-arrow {
+  color: var(--menu-accent);
+}
+
+@media (hover: hover) {
+  .area-trigger:hover {
+    background: var(--menu-tint);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .area-trigger {
+    transition:
+      background 220ms var(--menu-ease),
+      transform 230ms var(--menu-spring);
+  }
+  .area-trigger:active {
+    transform: scale(0.975);
+  }
+  .area-arrow {
+    transition: transform 240ms var(--menu-spring);
+  }
+  .area-trigger:hover .area-arrow {
+    transform: translateX(3px);
+  }
+}
+@container map-filter (width < 19rem) {
+  .area-parent {
+    display: none;
+  }
+}
+@container map-filter (height < 18rem) {
+  .area-select {
+    height: 0;
+    padding-bottom: 0;
+  }
+  .area-trigger {
+    position: relative;
+    width: calc(40% - 5px);
+    min-height: 44px;
+    padding-inline: 8px;
+  }
+  .area-icon,
+  .area-parent,
+  .change-area {
+    display: none;
+  }
+  .area-name {
+    font-size: 14px;
+  }
+}
+</style>

@@ -1,0 +1,75 @@
+/* Both the map toolbar and the standalone filter preview use the same palette. */
+.map-menu-theme {
+  --menu-paper: light-dark(#f6f4ed, #202936);
+  --menu-surface: light-dark(#fffefa, #2a3545);
+  --menu-ink: light-dark(#24344b, #fbf5e6);
+  --menu-muted: light-dark(#606c7c, #b9c3d2);
+  --menu-line: light-dark(#dedcd3, #404d60);
+  --menu-accent: color-mix(in oklab, var(--color-brand-7) 78%, var(--menu-ink));
+  --menu-tint: color-mix(in oklab, var(--color-brand-3) 38%, var(--menu-surface));
+  --menu-ease: cubic-bezier(0.2, 0.78, 0.2, 1);
+  --menu-spring: cubic-bezier(0.21, 1.38, 0.38, 1);
+  color: var(--menu-ink);
+  font:
+    14px/1.5 'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.map-menu-theme .menu-search {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  min-inline-size: 0;
+  block-size: 44px;
+  padding-inline: 13px 0;
+  border: 1px solid var(--menu-line);
+  border-radius: 12px;
+  background: var(--menu-surface);
+  color: var(--menu-muted);
+}
+
+.map-menu-theme .menu-search:focus-within {
+  border-color: var(--menu-accent);
+  color: var(--menu-accent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--menu-accent) 13%, transparent);
+}
+
+.map-menu-theme .menu-search input {
+  flex: 1;
+  min-inline-size: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: none;
+  font-size: 15px;
+  color: var(--menu-ink);
+}
+
+.map-menu-theme .menu-search input::placeholder {
+  color: var(--menu-muted);
+}
+
+@media (pointer: coarse) {
+  .map-menu-theme .menu-search input {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .map-menu-theme .menu-search {
+    transition:
+      color 200ms var(--menu-ease),
+      border-color 200ms var(--menu-ease),
+      box-shadow 260ms var(--menu-ease);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-menu-theme .animate-pulse {
+    animation: none;
+  }
+}

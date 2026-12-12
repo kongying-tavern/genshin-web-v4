@@ -11,10 +11,11 @@ export interface AreaSelectPanelProps {
 <script setup lang="ts">
 // 地区选择面板组件
 import { ListboxRoot, ListboxContent, ListboxVirtualizer, ListboxItem } from 'reka-ui'
+import { useI18n } from 'vue-i18n'
 import type { AreaVo } from '@/api/services/main/globals'
-import { useIconStore } from '@/stores'
 import { RegularWorld, RegularLocation } from '@/ui/g-icons'
 import AreaSelectItem from './area-select-item.vue'
+import { useAreaIcon } from './use-area-icon'
 
 const props = defineProps<AreaSelectPanelProps>()
 
@@ -23,7 +24,8 @@ const emits = defineEmits<{
   cancel: []
 }>()
 
-const iconStore = useIconStore()
+const { t } = useI18n()
+const getAreaIcon = useAreaIcon()
 
 const pendingParentId = ref<number>()
 const panel = useTemplateRef('panel')
@@ -57,26 +59,23 @@ const childAreaList = computed(() => {
 const handleSelectParent = (area: AreaVo) => {
   pendingParentId.value = area.id
 }
-
-const getIconUrl = (iconId?: number) => {
-  if (!iconId) return undefined
-  return iconStore.idMap.get(iconId)?.url
-}
 </script>
 
 <template>
   <div
-    v-show="open"
+    :inert="!open"
     ref="panel"
     role="group"
-    aria-label="选择地区"
+    :aria-label="t('sider.filter.area.select')"
     tabindex="-1"
-    class="absolute inset-0 z-20 flex flex-col overflow-hidden rounded-xl border border-[--gl-3]/50 bg-[--gl-0]"
+    class="area-panel absolute inset-0 z-20 flex flex-col overflow-hidden rounded-xl border border-[--menu-line] bg-[--menu-surface] outline-none"
   >
     <div class="flex min-h-0 flex-1">
       <!-- 左侧：父级地区列表 -->
-      <div class="flex-1 min-w-0 flex flex-col border-r border-[--gl-3]/50">
-        <div class="shrink-0 px-3 py-1 text-xs font-medium">地区</div>
+      <div class="w-[43%] min-w-0 flex flex-col border-r border-[--menu-line]">
+        <div class="shrink-0 px-3 py-2 text-xs font-semibold text-[--menu-muted]">
+          {{ t('sider.filter.area.title') }}
+        </div>
         <div v-if="loading" class="min-h-0 overflow-hidden">
           <div v-for="i in 6" :key="i" class="h-12 flex items-center gap-2 px-3">
             <div class="size-6 shrink-0 rounded bg-[--gl-2] animate-pulse" />
@@ -85,7 +84,7 @@ const getIconUrl = (iconId?: number) => {
         </div>
         <ListboxRoot v-else :model-value="pendingParentId" class="min-h-0 flex-1 overflow-hidden">
           <ListboxContent
-            aria-label="地区"
+            :aria-label="t('sider.filter.area.title')"
             class="h-full overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:thin]"
           >
             <ListboxVirtualizer
@@ -102,11 +101,11 @@ const getIconUrl = (iconId?: number) => {
                 >
                   <AreaSelectItem
                     :area="option"
-                    :icon-url="getIconUrl(option.iconId)"
+                    :icon-url="getAreaIcon(option)"
                     :selected="option.id === pendingParentId"
                   >
                     <template #fallbackIcon>
-                      <RegularWorld class="size-3.5" />
+                      <RegularWorld class="size-5" />
                     </template>
                   </AreaSelectItem>
                 </ListboxItem>
@@ -117,17 +116,24 @@ const getIconUrl = (iconId?: number) => {
       </div>
 
       <!-- 右侧：子级地区列表 -->
-      <div class="flex-1 min-w-0 flex flex-col bg-[--gl-2]/20">
-        <div class="shrink-0 px-3 py-1 text-xs font-medium">子地区</div>
+      <div class="subareas flex-1 min-w-0 flex flex-col bg-[--menu-paper]">
+        <div class="shrink-0 px-3 py-2 text-xs font-semibold text-[--menu-muted]">
+          {{ t('sider.filter.area.subarea') }}
+        </div>
         <div v-if="loading" class="min-h-0 overflow-hidden">
           <div v-for="i in 6" :key="i" class="h-12 flex items-center gap-2 px-3">
             <div class="size-6 shrink-0 rounded bg-[--gl-2] animate-pulse" />
             <div class="h-4 flex-1 rounded bg-[--gl-2] animate-pulse" />
           </div>
         </div>
-        <ListboxRoot v-else :model-value="selectedChildId" class="min-h-0 flex-1 overflow-hidden">
+        <ListboxRoot
+          v-else
+          :key="pendingParentId"
+          :model-value="selectedChildId"
+          class="min-h-0 flex-1 overflow-hidden"
+        >
           <ListboxContent
-            aria-label="子地区"
+            :aria-label="t('sider.filter.area.subarea')"
             class="h-full overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:thin]"
           >
             <ListboxVirtualizer
@@ -144,11 +150,11 @@ const getIconUrl = (iconId?: number) => {
                 >
                   <AreaSelectItem
                     :area="option"
-                    :icon-url="getIconUrl(option.iconId)"
+                    :icon-url="getAreaIcon(option)"
                     :selected="option.id === selectedChildId"
                   >
                     <template #fallbackIcon>
-                      <RegularLocation class="size-3.5" />
+                      <RegularLocation class="size-5" />
                     </template>
                   </AreaSelectItem>
                 </ListboxItem>
@@ -160,14 +166,44 @@ const getIconUrl = (iconId?: number) => {
     </div>
 
     <!-- 底部操作栏 -->
-    <div class="flex shrink-0 items-center justify-end border-t border-[--gl-2] px-3 py-0.5">
+    <div class="flex shrink-0 items-center justify-end border-t border-[--menu-line] px-1 py-0.5">
       <button
         type="button"
-        class="min-h-11 rounded-md px-3 text-sm hover:bg-[--gl-1] active:bg-[--gl-2] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[--color-brand-5]"
+        class="min-h-11 cursor-pointer rounded-lg px-5 text-sm font-semibold text-[--menu-accent] hover:bg-[--menu-tint] active:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[--color-brand-5]"
         @click="emits('cancel')"
       >
-        取消
+        {{ t('sider.filter.area.cancel') }}
       </button>
     </div>
   </div>
 </template>
+<style scoped>
+.area-panel[inert] {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(18px);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .subareas :deep([role='listbox']) {
+    animation: subareas-in 220ms var(--menu-ease);
+  }
+  @keyframes subareas-in {
+    from {
+      opacity: 0.4;
+      transform: translateX(6px);
+    }
+  }
+  .area-panel {
+    transition:
+      transform 300ms var(--menu-ease),
+      opacity 150ms var(--menu-ease);
+  }
+  .area-panel[inert] {
+    transition:
+      transform 180ms var(--menu-ease),
+      opacity 135ms var(--menu-ease),
+      visibility 0s 180ms;
+  }
+}
+</style>

@@ -62,17 +62,22 @@ function beginDrag(event: PointerEvent, onDown: (event: PointerEvent) => void) {
   emit('begin')
   onDown(event)
 }
+
+function changeLightness(value: number) {
+  emit('begin')
+  l.value = value
+  emit('commit')
+}
 </script>
 
 <template>
-  <div class="flex flex-col gap-2">
-    <div class="flex gap-1.5">
+  <div class="flex flex-col gap-3">
+    <div class="color-tracks">
       <!-- C × H 色域画布 -->
       <ChromaHueCanvas
         ref="chromaCanvasComp"
         :thumb-left="thumbLeft"
         :thumb-top="thumbTop"
-        :size="SIZE"
         @pointerdown="beginDrag($event, onCanvasDown)"
         @pointermove="onCanvasMove"
         @pointerup="onCanvasUp() && emit('commit')"
@@ -84,7 +89,8 @@ function beginDrag(event: PointerEvent, onDown: (event: PointerEvent) => void) {
         ref="lSliderComp"
         :l-thumb-top="lThumbTop"
         :l-gradient="lGradient"
-        :size="SIZE"
+        :lightness="l"
+        @change="changeLightness"
         @pointerdown="beginDrag($event, onLDown)"
         @pointermove="onLMove"
         @pointerup="onLUp() && emit('commit')"
@@ -104,3 +110,21 @@ function beginDrag(event: PointerEvent, onDown: (event: PointerEvent) => void) {
     />
   </div>
 </template>
+
+<style scoped>
+.color-tracks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  height: clamp(120px, 44cqi, 152px);
+  gap: 6px;
+  margin-inline-end: -8px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .color-tracks :deep(.picker-thumb) {
+    transition: scale 260ms var(--menu-spring);
+  }
+  .color-tracks :deep(:is(:active, :focus-visible) > .picker-thumb) {
+    scale: 1.2;
+  }
+}
+</style>
