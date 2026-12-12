@@ -264,6 +264,8 @@ test('the map menu preserves filter and camera state across layouts and closes o
   const filterButton = nav.getByRole('button', { name: '过滤', exact: true })
   const localeButton = nav.getByRole('button', { name: '语言', exact: true })
   const close = filter.getByRole('button', { name: '关闭', exact: true })
+  const horizontalOverflow = () =>
+    filter.locator('.sider-panel-body').evaluate((body) => body.scrollWidth - body.clientWidth)
   const search = filter.getByRole('textbox', { name: '搜索物品' })
   const mint = filter.getByRole('option', { name: 'Mint', exact: true })
   const areaButton = filter.getByRole('button', { name: /City/ })
@@ -295,6 +297,7 @@ test('the map menu preserves filter and camera state across layouts and closes o
 
   for (const width of [831, 832, 831]) {
     await page.setViewportSize({ width, height: 700 })
+    assert.equal(await horizontalOverflow(), 0, `Filter overflows at ${width}px`)
     const navBox = await bounds(nav)
     const panelBox = await bounds(filter)
     assert.equal(await nav.count(), 1)
@@ -325,6 +328,11 @@ test('the map menu preserves filter and camera state across layouts and closes o
     await areaButton.click()
     await cancel.click()
     await cancel.waitFor({ state: 'hidden' })
+    assert.equal(
+      await horizontalOverflow(),
+      0,
+      `Filter overflows after closing areas at ${viewport.width}px`,
+    )
     assert.equal(await search.inputValue(), 'mint')
   }
 
