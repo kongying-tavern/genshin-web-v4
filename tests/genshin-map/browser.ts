@@ -64,5 +64,5 @@ export async function openMapBrowser(t: TestContext, serve?: ServiceFixture) {
     if (new URL(route.request().url()).origin === origin) return route.continue()
     return route.abort('blockedbyclient')
   })
-  return { page, origin }
+  return { page, origin, viteClient: server.environments.client }
 }

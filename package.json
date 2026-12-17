@@ -11,7 +11,7 @@
     "build": "vite build",
     "lint": "oxlint",
     "test": "pnpm test:unit && pnpm test:browser",
-    "test:unit": "tsx --test tests/genshin-map/camera.test.ts tests/genshin-map/scene.test.ts tests/genshin-map/control.test.ts",
+    "test:unit": "tsx --test tests/genshin-map/camera.test.ts tests/genshin-map/scene.test.ts tests/genshin-map/control.test.ts tests/infrastructure/svg-renderer.test.ts",
     "test:browser": "tsx --test --test-concurrency=1 tests/genshin-map/*.browser.test.ts",
     "lint:fix": "oxlint --fix",
     "fmt": "oxfmt",

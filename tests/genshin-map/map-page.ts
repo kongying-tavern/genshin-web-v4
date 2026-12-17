@@ -75,7 +75,7 @@ export async function openMapPage(
   const icons = gzipSync(JSON.stringify([{ id: 3, url: '/__map-test/assets/icon.png' }]))
   const requests = new Set<string>()
   const unexpected: string[] = []
-  const { page, origin } = await openMapBrowser(t, (req, res) => {
+  const { page, origin, viteClient } = await openMapBrowser(t, (req, res) => {
     const path = new URL(req.url!, 'http://localhost').pathname
     requests.add(path)
     const json = (data: unknown) =>
@@ -167,5 +167,5 @@ export async function openMapPage(
     const message = (await page.locator('body').innerText()).slice(0, 800)
     throw new Error(`Map startup failed: ${[...errors, message].join('\n')}`, { cause: error })
   }
-  return { page, origin, requests, unexpected, errors }
+  return { page, origin, viteClient, requests, unexpected, errors }
 }

@@ -90,6 +90,34 @@ test('the Vue map page syncs actual filter selections, worker data, atlas and ar
   assert.deepEqual(errors, [])
 })
 
+test('icon store hot updates refresh the atlas URL without writing to a readonly ref', async (t) => {
+  const { page, viteClient, errors } = await openMapPage(t)
+  const moduleUrl = '/src/stores/icon/index.ts'
+  const store = await page.evaluateHandle(async (url) => {
+    const { useIconStore } = (await import(url)) as typeof import('../../src/stores/icon')
+    return useIconStore()
+  }, moduleUrl)
+  const previousUrl = await store.evaluate((icons) => icons.textureUrl)
+  assert.ok(previousUrl)
+  const warnings: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'warning' && message.text().includes('target is readonly')) {
+      warnings.push(message.text())
+    }
+  })
+
+  const module = await viteClient.moduleGraph.getModuleByUrl(moduleUrl)
+  assert.ok(module)
+  await viteClient.reloadModule(module)
+  await page.waitForFunction(
+    ({ store, previousUrl }) => store.textureUrl && store.textureUrl !== previousUrl,
+    { store, previousUrl },
+  )
+  await waitForState(page, { atlasReady: true })
+  assert.deepEqual(warnings, [])
+  assert.deepEqual(errors, [])
+})
+
 test('item search spans all categories and selections within the current area', async (t) => {
   const { page, errors } = await openMapPage(t)
   await page.emulateMedia({ reducedMotion: 'reduce' })

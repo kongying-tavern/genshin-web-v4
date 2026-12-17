@@ -162,7 +162,8 @@ export const useIconStore = defineStore('icon', () => {
     progressValue,
     progressMessage,
     texture,
-    textureUrl,
+    // useObjectUrl 返回只读 ref，作为 getter 暴露可避免 Pinia 热更新时回写旧值。
+    textureUrl: computed(() => textureUrl.value),
     mapping,
   }
 })

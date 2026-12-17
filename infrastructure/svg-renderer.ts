@@ -13,17 +13,7 @@ export async function convertSvgToPng(sourceDir: string): Promise<void> {
   }
 
   for (const svgFile of svgFiles) {
-    const svgPath = path.join(sourceDir, svgFile)
-    const pngPath = path.join(sourceDir, svgFile.replace('.svg', '.png'))
-
-    try {
-      const svgBuffer = await readFile(svgPath)
-      const pngBuffer = await sharp(svgBuffer).png().toBuffer()
-      await writeFile(pngPath, pngBuffer)
-      Logger.success(`SVG 转 PNG: ${svgFile} -> ${svgFile.replace('.svg', '.png')}`)
-    } catch (error) {
-      Logger.info(`SVG 转 PNG: 转换 ${svgFile} 失败 - ${(error as Error).message}`)
-    }
+    await convertSingleSvgToPng(path.join(sourceDir, svgFile))
   }
 }
 
@@ -32,11 +22,17 @@ export async function convertSingleSvgToPng(svgPath: string): Promise<void> {
     return
   }
 
-  const pngPath = svgPath.replace('.svg', '.png')
+  const pngPath = svgPath.replace(/\.svg$/, '.png')
 
   try {
     const svgBuffer = await readFile(svgPath)
     const pngBuffer = await sharp(svgBuffer).png().toBuffer()
+    // 避免其他 Vite 实例启动时重复写入相同资源，触发开发页面热更新。
+    const existing = await readFile(pngPath).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (existing?.equals(pngBuffer)) return
+
     await writeFile(pngPath, pngBuffer)
     Logger.success(`SVG 转 PNG: ${path.basename(svgPath)} -> ${path.basename(pngPath)}`)
   } catch (error) {
