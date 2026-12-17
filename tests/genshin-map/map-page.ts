@@ -133,7 +133,7 @@ export async function openMapPage(
       case '/main/api/item_type/get/list_all':
         return json({
           data: [
-            { id: 1, name: 'Items', isFinal: true },
+            { id: 1, name: 'Items', iconId: 3, isFinal: true },
             { id: 2, name: 'Flowers', isFinal: true },
           ],
         })

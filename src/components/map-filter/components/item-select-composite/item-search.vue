@@ -16,14 +16,34 @@ const emit = defineEmits<{ toggle: [itemId: number] }>()
 const open = defineModel<boolean>('open', { required: true })
 const { t } = useI18n()
 const resultsId = useId()
+const listbox = useTemplateRef('listbox')
 const panel = useTemplateRef('panel')
 const input = useTemplateRef('input')
 const searchText = ref('')
+const composing = ref(false)
+const keyword = computed(() => searchText.value.trim().toLowerCase())
+const appliedKeyword = ref('')
+const pending = computed(() => composing.value || keyword.value !== appliedKeyword.value)
 const results = computed(() => {
-  const query = searchText.value.trim().toLowerCase()
+  const query = appliedKeyword.value
   return query
     ? props.itemList.filter((item) => item.name?.toLowerCase().includes(query))
     : props.itemList
+})
+
+// 输入框即时回显，选词结束后再筛选。清空或切区时取消尚未执行的搜索。
+watch([keyword, composing], ([value, isComposing], _, onCleanup) => {
+  if (isComposing || value === appliedKeyword.value) return
+  if (!value) {
+    appliedKeyword.value = ''
+    return
+  }
+  const timer = setTimeout(() => {
+    appliedKeyword.value = value
+    // Reka 在输入时定位首项，防抖后需要让键盘焦点跟随新结果。
+    if (open.value && results.value.length) listbox.value?.highlightFirstItem()
+  }, 200)
+  onCleanup(() => clearTimeout(timer))
 })
 
 function clearSearch() {
@@ -50,7 +70,7 @@ onClickOutside(panel, () => {
 </script>
 
 <template>
-  <ListboxRoot :model-value="selectedIds" multiple as-child>
+  <ListboxRoot ref="listbox" :model-value="selectedIds" multiple as-child>
     <div
       ref="panel"
       class="item-search"
@@ -74,6 +94,8 @@ onClickOutside(panel, () => {
               @focus="open = true"
               @click="open = true"
               @input="open = true"
+              @compositionstart="composing = true"
+              @compositionend="composing = false"
             />
           </ListboxFilter>
         </label>
@@ -85,20 +107,17 @@ onClickOutside(panel, () => {
         >
           <RegularChromeClose class="size-4" aria-hidden="true" />
         </button>
-        <button v-if="open" type="button" class="done" @click="open = false">
-          {{ t('sider.filter.searchDone') }}
-        </button>
       </div>
 
-      <div v-if="open" class="search-results">
+      <div v-if="open" class="search-results" :aria-busy="pending" @mousedown.left.prevent>
         <ItemSelectItemList
           :id="resultsId"
+          :inert="pending"
           :item-list="results"
           :selected-ids="selectedIds"
           :loading="loading"
           :has-area="hasArea"
-          @mousedown.left.prevent
-          @toggle="emit('toggle', $event)"
+          @toggle="!pending && emit('toggle', $event)"
         />
       </div>
     </div>
@@ -137,21 +156,6 @@ button {
   color: var(--menu-muted);
   cursor: pointer;
 }
-.done {
-  position: relative;
-  padding-inline: 13px;
-  font-size: 14px;
-  font-weight: 650;
-  color: var(--menu-accent);
-}
-.done::before {
-  position: absolute;
-  left: 0;
-  width: 1px;
-  height: 18px;
-  background: var(--menu-line);
-  content: '';
-}
 button:focus-visible {
   outline: 2px solid var(--menu-accent);
   outline-offset: -2px;
@@ -185,9 +189,6 @@ button:focus-visible {
   }
   .search-field {
     gap: 5px;
-  }
-  .done {
-    padding-inline: 7px;
   }
 }
 </style>

@@ -112,9 +112,12 @@ test('item search spans all categories and selections within the current area', 
   assert.ok((await bounds(items)).width > categoryWidth)
   assert.equal(await search.getAttribute('aria-controls'), await items.getAttribute('id'))
   assert.deepEqual(await names(), ['Mint', 'Lotus', 'Mushroom', 'Berry', 'Apple'])
+  assert.equal(await filter.getByRole('button', { name: '完成' }).count(), 0)
   await search.fill('o')
+  await mint.waitFor({ state: 'hidden' })
   assert.deepEqual(await names(), ['Lotus', 'Mushroom'])
   await search.fill('e')
+  await items.getByRole('option', { name: 'Berry' }).waitFor()
   assert.deepEqual(await names(), ['Berry', 'Apple'])
   await search.fill('  mINt  ')
   await mint.click()
@@ -167,7 +170,7 @@ test('item search spans all categories and selections within the current area', 
   })
   await items.getByRole('option', { name: 'Plant 22' }).click()
   assert.equal(await items.evaluate((el) => el.scrollTop), 920)
-  await filter.getByRole('button', { name: '完成' }).click()
+  await search.press('Escape')
   await flowers.waitFor()
   assert.equal(await items.evaluate((el) => el.scrollTop), 460)
 
@@ -179,6 +182,50 @@ test('item search spans all categories and selections within the current area', 
   assert.equal(await silk.getAttribute('aria-selected'), 'true')
   await search.fill('Mint')
   await filter.getByText('没有匹配的物品').waitFor()
+  await search.fill('silk')
+  await silk.waitFor()
+  await search.press('Enter')
+  assert.equal(await silk.getAttribute('aria-selected'), 'false')
+  assert.deepEqual(errors, [])
+})
+
+test('item search debounces committed input and clears immediately', async (t) => {
+  const { page, errors } = await openMapPage(t)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.getByRole('button', { name: '过滤', exact: true }).click()
+  const filter = page.getByRole('region', { name: '过滤', exact: true })
+  const search = filter.getByRole('textbox', { name: '搜索物品' })
+  await search.focus()
+  const rows = filter.locator('.search-results [role="option"]')
+  await rows.first().waitFor()
+  const all = await rows.allTextContents()
+  const start = Date.now()
+  await page.clock.install({ time: start })
+  await page.clock.pauseAt(start + 1000)
+
+  await search.fill('m')
+  await page.clock.fastForward(100)
+  await search.fill('lot')
+  await search.press('Enter')
+  await page.clock.fastForward(199)
+  assert.deepEqual(await rows.allTextContents(), all)
+  assert.equal(await filter.getByRole('button', { name: '清空选择' }).isDisabled(), true)
+  await page.clock.fastForward(1)
+  assert.deepEqual(await rows.allTextContents(), ['Lotus'])
+
+  await search.dispatchEvent('compositionstart')
+  await search.fill('min')
+  await page.clock.fastForward(300)
+  assert.deepEqual(await rows.allTextContents(), ['Lotus'])
+  await search.dispatchEvent('compositionend')
+  await page.clock.fastForward(200)
+  assert.deepEqual(await rows.allTextContents(), ['Mint'])
+
+  await search.fill('berry')
+  await search.fill('')
+  assert.deepEqual(await rows.allTextContents(), all)
+  await page.clock.fastForward(300)
+  assert.deepEqual(await rows.allTextContents(), all)
   assert.deepEqual(errors, [])
 })
 
@@ -201,6 +248,32 @@ test('the focused item search ring is visible on both sides', async (t) => {
     .toBuffer()
   assert.ok(strip[3] < strip[0] - 8)
   assert.ok(strip.at(-4)! < strip.at(-1)! - 8)
+})
+
+test('non-square icons fit their category, item and search result slots', async (t) => {
+  const { page } = await openMapPage(t)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.getByRole('button', { name: '过滤', exact: true }).click()
+  const filter = page.getByRole('region', { name: '过滤', exact: true })
+  const checkIcon = async (row: Locator, width: number, height: number) => {
+    const icon = row.locator('.item-icon')
+    const image = icon.locator('img')
+    await image.evaluate(
+      async (el: HTMLImageElement, [w, h]) => {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>`
+        el.src = `data:image/svg+xml,${encodeURIComponent(svg)}`
+        await el.decode()
+      },
+      [width, height],
+    )
+    assert.equal(await image.evaluate((el) => getComputedStyle(el).objectFit), 'contain')
+    assert.deepEqual(await bounds(image), await bounds(icon))
+  }
+  await checkIcon(filter.getByRole('button', { name: 'Items' }), 32, 96)
+  const mint = filter.getByRole('option', { name: 'Mint' })
+  await checkIcon(mint, 96, 32)
+  await filter.getByRole('textbox', { name: '搜索物品' }).focus()
+  await checkIcon(mint, 32, 96)
 })
 
 async function bounds(locator: Locator) {

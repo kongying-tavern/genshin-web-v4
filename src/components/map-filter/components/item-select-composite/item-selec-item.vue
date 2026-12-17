@@ -41,6 +41,7 @@ defineProps<{ item: ItemVo; selected?: boolean }>()
 }
 .item-icon {
   display: grid;
+  grid-template: 100% / 100%;
   flex: none;
   place-items: center;
   width: 28px;
