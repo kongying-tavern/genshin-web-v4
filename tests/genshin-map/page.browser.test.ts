@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Locator, Page } from 'playwright'
+import sharp from 'sharp'
 import { deferred } from './deferred'
 import { liyue, markerId, mondstadt, openMapPage, waitForState } from './map-page'
 
@@ -700,6 +701,64 @@ test('tile settings preload one file per tile code and index across areas and re
   assert.equal(await preload.isDisabled(), true)
   assert.equal(requests.length, expected.length + 1)
   assert.deepEqual(errors, [])
+})
+
+test('tile coverage fills whole squares row by row and recounts them on resize', async (t) => {
+  const { page } = await openMapPage(t, {
+    systemTiles: { 'island-base': { code: 'island', size: [4096, 4096] } },
+  })
+  const cacheTile = (x: number, y: number) =>
+    page.evaluate(
+      async ({ x, y }) => {
+        const source = '/src/api/services/assets/tile-resource.ts'
+        const { preloadTile } = (await import(
+          source
+        )) as typeof import('../../src/api/services/assets/tile-resource')
+        await preloadTile({ pathId: 'island', z: 10, x, y }, new AbortController().signal)
+      },
+      { x, y },
+    )
+  await cacheTile(0, 0)
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  const card = page.getByRole('region', { name: '瓦片资源管理' })
+  await card.getByRole('combobox').selectOption('island')
+  const bar = card.getByRole('progressbar', { name: '缩放层级 -3' })
+  await card.locator('[aria-valuenow="1"][aria-valuemax="4"]').waitFor()
+  await page.addStyleTag({
+    content: `
+      .level-row { background: #888 }
+      .level-bar { --menu-accent: white; --menu-muted: black; --menu-paper: black }
+    `,
+  })
+  const sample = async (width: number) => {
+    await bar.evaluate((el: HTMLElement, width) => {
+      el.style.width = `${width}px`
+    }, width)
+    const pixels = await sharp(await bar.screenshot({ animations: 'disabled' }))
+      .greyscale()
+      .raw()
+      .toBuffer()
+    return (x: number, y: number) => pixels[y * width + x]
+  }
+
+  // 26 × 2 squares at 25%: only the first 13 squares of the top row are filled.
+  const wide = await sample(310)
+  assert.equal(wide(152, 5), 255)
+  assert.equal(wide(157, 5), 0)
+  assert.equal(wide(5, 17), 0)
+
+  // 24 × 2 squares: the 13th square is now empty, with no clipped square at the right.
+  const narrow = await sample(293)
+  assert.equal(narrow(140, 5), 255)
+  assert.equal(narrow(145, 5), 0)
+  assert.equal(narrow(290, 5), 136)
+
+  await cacheTile(1, 0)
+  await cacheTile(0, 1)
+  const updated = await sample(293)
+  assert.equal(updated(284, 5), 255)
+  assert.equal(updated(140, 17), 255)
+  assert.equal(updated(145, 17), 0)
 })
 
 test('tile settings show estimated totals and update each level as its cache scan finishes', async (t) => {

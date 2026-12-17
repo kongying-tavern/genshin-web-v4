@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { useElementSize } from '@vueuse/core'
+import { computed, useTemplateRef } from 'vue'
 
 const props = defineProps<{
   index: number
@@ -9,30 +10,54 @@ const props = defineProps<{
   label: string
 }>()
 
-// 随层级加密到 2–8 行方格，同一宽度内可以直接比较各层缓存进度。
-const rows = computed(() => 2 + Math.round((6 * props.index) / Math.max(1, props.levelCount - 1)))
-const coverage = computed(() => (props.total ? (100 * (props.loaded ?? 0)) / props.total : 0))
+const { width } = useElementSize(useTemplateRef('bar'))
+const barHeight = 24
+const gridStyle = computed(() => {
+  const rows = 2 + Math.round((6 * props.index) / Math.max(1, props.levelCount - 1))
+  const pitch = barHeight / rows
+  const gap = Math.max(1, pitch / 6)
+  // 末列右侧无需留间距，只统计能完整显示的方格。
+  const columns = Math.floor((width.value + gap) / pitch)
+  let fullRows = 0
+  let remainder = 0
+  if (columns && props.total && props.loaded) {
+    const cells = columns * rows
+    // 取最接近的整格，区分尚未开始、缓存中和全部完成。
+    const filled =
+      props.loaded >= props.total
+        ? cells
+        : Math.min(cells - 1, Math.max(1, Math.round((props.loaded * cells) / props.total)))
+    fullRows = Math.floor(filled / columns)
+    remainder = filled % columns
+  }
+  return {
+    'height': `${barHeight}px`,
+    '--pitch': `${pitch}px`,
+    '--square': `${pitch - gap}px`,
+    '--grid-width': `${columns * pitch}px`,
+    '--filled-height': `${fullRows * pitch}px`,
+    '--remainder-width': `${remainder * pitch}px`,
+  }
+})
 </script>
 
 <template>
   <div
+    ref="bar"
     class="tile-level-bar"
     role="progressbar"
     :aria-label="label"
     :aria-valuemin="0"
     :aria-valuemax="total"
     :aria-valuenow="loaded"
-    :style="{ '--rows': rows, '--coverage': `${coverage}%` }"
+    :style="gridStyle"
   />
 </template>
 
 <style scoped>
 .tile-level-bar {
-  --bar-height: 24px;
-  --pitch: calc(var(--bar-height) / var(--rows));
-  --square: calc(var(--pitch) - clamp(1px, var(--pitch) / 6, 2px));
   width: 100%;
-  height: var(--bar-height);
+  overflow: clip;
   background: color-mix(in oklab, var(--menu-muted) 34%, var(--menu-paper));
   mask-image:
     repeating-linear-gradient(
@@ -45,19 +70,21 @@ const coverage = computed(() => (props.total ? (100 * (props.loaded ?? 0)) / pro
       #000 0 var(--square),
       transparent var(--square) var(--pitch)
     );
+  mask-size: var(--grid-width) 100%;
+  mask-repeat: no-repeat;
   mask-composite: intersect;
 }
-.tile-level-bar::before {
+.tile-level-bar::before,
+.tile-level-bar::after {
   content: '';
   display: block;
-  height: 100%;
   background: var(--menu-accent);
-  transform-origin: left;
-  scale: var(--coverage) 1;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .tile-level-bar::before {
-    transition: scale 260ms var(--menu-ease);
-  }
+.tile-level-bar::before {
+  height: var(--filled-height);
+}
+.tile-level-bar::after {
+  width: var(--remainder-width);
+  height: var(--pitch);
 }
 </style>
