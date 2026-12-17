@@ -61,4 +61,6 @@ if (root) {
 
 ## 测试
 
-首次运行浏览器测试前执行 `pnpm exec playwright install chromium`，也可以通过 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定本机 Chrome。执行 `pnpm test` 运行单元测试和浏览器测试，后者使用本地测试数据。
+`pnpm test:unit` 不启动浏览器。`pnpm test` 和 `pnpm test:browser` 会启动 Chromium，使用本地测试数据。Windows 上反复用新用户目录启动 Chrome 可能触发账户锁定。正式用例与临时截图脚本都要遵守 [Playwright 启动约束](../../../AGENTS.md)，通过[共享入口](../../../tests/infrastructure/chromium.ts)批量验证。
+
+首次运行浏览器测试前执行 `pnpm exec playwright install chromium`，也可以通过 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定本机 Chrome。

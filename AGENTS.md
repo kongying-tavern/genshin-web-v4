@@ -19,9 +19,9 @@
 | `pnpm build` | 构建生产产物到 `dist/` |
 | `pnpm lint` / `pnpm check:type` | 分别运行 oxlint 和 Vue TypeScript 检查 |
 | `pnpm precommit` | 依次运行 `lint` 和 `check:type` |
-| `pnpm test:unit` | 用 `tsx` 和 `node:test` 运行地图相机、场景及控制句柄测试 |
-| `pnpm test:browser` | 串行运行 `tests/genshin-map/*.browser.test.ts` |
-| `pnpm test` | 运行单元测试和浏览器测试 |
+| `pnpm test:unit` | 运行地图、SVG 和浏览器启动配置单测，不启动浏览器 |
+| `pnpm test:browser` | 在同一 Node 进程里串行运行 `tests/genshin-map/*.browser.test.ts`，会启动 Chromium |
+| `pnpm test` | 依次运行单元测试和浏览器测试，会启动 Chromium |
 | `pnpm svg:generate` | 从 `src/assets/` 下的 SVG 生成对应的 PNG |
 
 ### 环境变量
@@ -32,8 +32,35 @@
 ### 按改动范围选择检查
 
 - 改动应用代码后运行 `pnpm precommit` 及相关测试。路由、构建或资源入口改动用 `pnpm build` 验证。文档改动检查链接、路径及命令。
-- 浏览器测试使用 Playwright Chromium，通过 [tests/genshin-map/browser.ts](./tests/genshin-map/browser.ts) 启动临时 Vite 服务，使用本地夹具并拦截外部 HTTP 请求。首次运行可用 `pnpm exec playwright install chromium` 安装浏览器，也可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定本机 Chromium 或 Chrome。
 - 单元测试脚本显式列出文件。新增测试文件时，确认相应脚本可以收集到它。
+
+### Windows 上的 Playwright 启动约束（含 AI 临时脚本）
+
+本机曾在连续启动 Chrome for Testing 159 期间发生 Windows 账户锁定。已知 [Chromium 缺陷 541310282](https://issues.chromium.org/issues/541310282) 会让部分未加入域的 Windows 设备在新用户目录初始化时用空密码检查系统账户。即使只打开空白页、本地 HTML 或拦截所有 HTTP 请求，也可能累积登录失败。禁止通过重复启动来复现，禁止调整系统账户锁定策略来绕过问题。
+
+- **用户暂停 Chromium 验证时**，只做静态检查、`pnpm precommit`、`pnpm test:unit` 等无浏览器验证。不要运行 `pnpm test`、`pnpm test:browser`、单个浏览器用例、截图命令或临时浏览器脚本。
+- **正式用例**使用 [openMapBrowser](./tests/genshin-map/browser.ts)，每例独立创建并关闭 BrowserContext、Vite 服务和缓存，使用本地夹具并拦截外部 HTTP 请求。保留 `--experimental-test-isolation=none`，仅设置串行并发度仍会按文件启动进程。
+- **临时脚本、截图和原型检查**也必须使用 [createTestBrowser](./tests/infrastructure/chromium.ts)。禁止直接调用 `chromium.launch()`、`launchPersistentContext()`、裸启动 Chrome 或用 CLI 截图绕开封装。每轮只创建一次，在同一脚本内批量检查尺寸和场景，按需新建上下文。不要复用个人浏览器配置目录。
+- Windows 封装把 `AutofillAiWalletPrivatePasses` 和 `AutofillAmbientAutofill` 合并到 Playwright 原有的唯一 `--disable-features` 中。不得追加同名开关覆盖默认值，也不得用 `ignoreDefaultArgs: true`。升级 Playwright 时先跑[无浏览器单测](./tests/infrastructure/chromium.test.ts)。若默认参数读取失败、浏览器异常退出或再次出现相关的 4625 / 4740 事件，停止启动并报告，禁止退回裸启动或循环重试。
+
+以下示例仅用于允许浏览器验证时从仓库根目录编写的临时 TypeScript 脚本。用 `pnpm exec tsx <脚本路径>` 执行。首次安装可用 `pnpm exec playwright install chromium`，指定本机浏览器使用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`，同样走上述封装。
+
+```ts
+import { createTestBrowser } from './tests/infrastructure/chromium'
+
+const browser = createTestBrowser()
+try {
+  const context = await browser.newContext()
+  try {
+    const page = await context.newPage()
+    // 在这里打开目标页面，用同一个 page 检查多个视口。
+  } finally {
+    await context.close()
+  }
+} finally {
+  await browser.close()
+}
+```
 
 ## 3. 架构入口
 

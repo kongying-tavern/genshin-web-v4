@@ -1,22 +1,32 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
-import type { TestContext } from 'node:test'
+import { after, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { chromium, type Browser } from 'playwright'
+import type { BrowserContext } from 'playwright'
 import { createServer, type ViteDevServer } from 'vite'
+import { createTestBrowser } from '../infrastructure/chromium'
 
 const projectRoot = fileURLToPath(new URL('../../', import.meta.url))
 type ServiceFixture = (request: IncomingMessage, response: ServerResponse) => void
 
+const browser = createTestBrowser()
+after(() => browser.close())
+
 export async function openMapBrowser(t: TestContext, serve?: ServiceFixture) {
   const cache = await mkdtemp(join(projectRoot, 'node_modules', '.map-browser-'))
   let server: ViteDevServer | undefined
-  let browser: Browser | undefined
+  let context: BrowserContext | undefined
   t.after(async () => {
-    await browser?.close()
-    await server?.close()
-    await rm(cache, { recursive: true, force: true })
+    try {
+      await context?.close()
+    } finally {
+      try {
+        await server?.close()
+      } finally {
+        await rm(cache, { recursive: true, force: true })
+      }
+    }
   })
   server = await createServer({
     root: projectRoot,
@@ -49,16 +59,7 @@ export async function openMapBrowser(t: TestContext, serve?: ServiceFixture) {
   const address = server.httpServer?.address()
   if (!address || typeof address === 'string') throw new Error('Missing Vite test port')
   const origin = `http://127.0.0.1:${address.port}`
-  browser = await chromium.launch({
-    channel: 'chromium',
-    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
-    args: [
-      '--enable-unsafe-swiftshader',
-      '--enable-unsafe-webgpu',
-      '--use-webgpu-adapter=swiftshader',
-    ],
-  })
-  const context = await browser.newContext({ viewport: { width: 1000, height: 700 } })
+  context = await browser.newContext({ viewport: { width: 1000, height: 700 } })
   const page = await context.newPage()
   await context.route(/^https?:\/\//, (route) => {
     if (new URL(route.request().url()).origin === origin) return route.continue()
