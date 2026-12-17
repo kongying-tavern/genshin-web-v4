@@ -1,0 +1,2233 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>星球切换 · 地图交互示意</title>
+    <style>
+      #ky-planets {
+        --paper: light-dark(#f6f4ed, #202936);
+        --surface: light-dark(#fffefa, #2a3545);
+        --ink: light-dark(#24344b, #fbf5e6);
+        --sub: light-dark(#606c7c, #b9c3d2);
+        --line: light-dark(#dedcd3, #404d60);
+        --accent: light-dark(#863f25, #ffcc91);
+        --gold: #ffdf9d;
+        --night: linear-gradient(125deg, #354965, #24334d 65%, #202b42);
+        --ease: cubic-bezier(0.2, 0.78, 0.2, 1);
+        container: planets / size;
+        isolation: isolate;
+        position: relative;
+        margin: auto;
+        width: 100%;
+        height: 664px;
+        background: #142a3d;
+        color: var(--ink);
+        border-radius: 16px;
+        font:
+          14px/1.5 'Segoe UI',
+          'PingFang SC',
+          'Microsoft YaHei',
+          sans-serif;
+        overflow: hidden;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+        &,
+        & * {
+          box-sizing: border-box;
+        }
+        [hidden] {
+          display: none !important;
+        }
+        button,
+        input {
+          font: inherit;
+          color: inherit;
+          padding: 0;
+          margin: 0;
+          border: none;
+          background: transparent;
+        }
+        button {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          touch-action: manipulation;
+        }
+        button:enabled {
+          cursor: pointer;
+        }
+        button:disabled {
+          opacity: 0.5;
+        }
+        button:focus-visible {
+          outline: 3px solid #ffbf62;
+          outline-offset: -3px;
+        }
+        svg {
+          width: 1em;
+          height: 1em;
+          fill: none;
+          stroke: currentColor;
+          stroke-width: 1.7;
+          stroke-linecap: round;
+          stroke-linejoin: round;
+          flex: none;
+        }
+        .symbols {
+          position: absolute;
+          width: 0;
+          height: 0;
+        }
+        .terrain,
+        .land,
+        .waypoints,
+        .map-ui {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+        }
+        .toponym {
+          position: absolute;
+          left: 75%;
+          top: calc(36% + min(12cqh, 9cqw));
+          transform: translate(-50%, -50%);
+          text-shadow:
+            1px 1px 3px #153344,
+            0 1px 5px #10233a;
+          letter-spacing: 0.09em;
+          color: #fff;
+          font-size: clamp(15px, 2.2cqw, 25px);
+          font-weight: 700;
+        }
+        .waypoints span {
+          position: absolute;
+          display: grid;
+          place-items: center;
+          width: 22px;
+          height: 26px;
+          clip-path: polygon(50% 0, 100% 42%, 50% 100%, 0 42%);
+          background: #fffce8;
+        }
+        .waypoints {
+          filter: drop-shadow(0 1px 2px #182947);
+        }
+        .waypoints svg {
+          width: 20px;
+          height: 22px;
+          color: #22639f;
+          stroke-width: 2;
+        }
+        .map-ui {
+          display: flex;
+          gap: 14px;
+          padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom))
+            max(20px, env(safe-area-inset-left));
+          align-items: flex-start;
+        }
+        .rail,
+        .filter-box {
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
+          border: 1px solid #fae4b6bf;
+          border-radius: 21px;
+          box-shadow:
+            0 10px 32px #07122640,
+            0 2px 6px #07122633;
+        }
+        .rail {
+          flex: none;
+          width: 76px;
+          padding: 6px;
+          background: var(--night);
+          color: #fff9ee;
+        }
+        .rail > * {
+          display: flex;
+          flex: 1 0 66px;
+          justify-content: center;
+          align-items: center;
+          flex-direction: column;
+          gap: 4px;
+          font-size: 13px;
+          font-weight: 600;
+          border-radius: 15px;
+        }
+        .rail .unavailable {
+          opacity: 0.54;
+        }
+        .rail svg {
+          font-size: 23px;
+        }
+        .filter-key[aria-expanded='true'] {
+          color: #24344b;
+          background: linear-gradient(145deg, #fff2ca, var(--gold));
+          box-shadow: inset 0 0 0 1px #fff4db;
+        }
+        .filter-box {
+          background: var(--paper);
+          width: min(398px, 48%);
+          height: min(624px, 100%);
+          min-height: 0;
+        }
+        .bar {
+          display: flex;
+          align-items: center;
+          position: relative;
+          flex: none;
+          height: 60px;
+          padding: 0 8px 0 15px;
+          gap: 10px;
+          color: #fff9ec;
+          background:
+            radial-gradient(
+              ellipse 37% 185% at 78% 130%,
+              transparent 57%,
+              #f9d39736 58%,
+              transparent 59%
+            ),
+            linear-gradient(152deg, transparent 62%, #f8d18a3d 62.4%, transparent 62.7%),
+            var(--night);
+          border-bottom: 2px solid var(--gold);
+        }
+        .bar strong {
+          font-size: 18px;
+          letter-spacing: 0.055em;
+          white-space: nowrap;
+        }
+        .emblem {
+          font-size: 34px;
+          color: var(--gold);
+          stroke-width: 0;
+        }
+        .grip {
+          display: none;
+        }
+        .dismiss {
+          flex: none;
+          width: 44px;
+          height: 44px;
+          border-radius: 50%;
+          background: radial-gradient(
+            circle closest-side,
+            #fff1d311 65%,
+            #ffe1a869 68%,
+            transparent 73%
+          );
+          font-size: 17px;
+        }
+        .planet-key {
+          position: relative;
+          margin-left: auto;
+          height: 44px;
+          padding: 0 10px 0 3px;
+          gap: 8px;
+          color: #ffe7b0;
+          border-radius: 24px;
+          isolation: isolate;
+        }
+        .planet-key::before {
+          content: '';
+          position: absolute;
+          inset: 4px 0 4px 4px;
+          border: 1px solid #ffda926e;
+          border-radius: inherit;
+          z-index: -1;
+          background: linear-gradient(110deg, #091934e3, #17263a94);
+          transition:
+            box-shadow 0.26s,
+            border-color 0.26s;
+        }
+        .planet-key b {
+          font-size: 14px;
+          letter-spacing: 0.08em;
+          white-space: nowrap;
+        }
+        .chevron {
+          font-size: 15px;
+          stroke-width: 2.3;
+        }
+        .planet-key .chevron {
+          margin-left: -4px;
+        }
+        .orb-sm {
+          position: relative;
+          width: 35px;
+          aspect-ratio: 1;
+          transition: transform 0.36s var(--ease);
+        }
+        .orb-sm canvas {
+          width: 100%;
+          height: 100%;
+          display: block;
+          border-radius: 50%;
+          box-shadow:
+            -2px -1px 9px #86d7ff88,
+            0 0 0 1px #ffeab49c;
+        }
+        .orb-sm::after {
+          content: '';
+          position: absolute;
+          inset: 30% -18%;
+          border: 1px solid var(--gold);
+          border-top-color: transparent;
+          border-radius: 50%;
+          transform: rotate(-27deg);
+        }
+        .orb-sm svg {
+          position: absolute;
+          top: 2%;
+          right: -10%;
+          width: 11px;
+          height: 11px;
+        }
+        .filter-content {
+          position: relative;
+          flex: auto;
+          display: flex;
+          min-height: 0;
+          flex-direction: column;
+          gap: 9px;
+          padding: 12px 14px 6px;
+        }
+        .area {
+          flex: none;
+          height: 48px;
+          padding: 0 12px 0 6px;
+          gap: 9px;
+          background: color-mix(in oklab, var(--line) 45%, transparent);
+          border-radius: 12px;
+          color: var(--accent);
+        }
+        .area span {
+          display: grid;
+          place-items: center;
+          width: 36px;
+          height: 36px;
+          background: var(--surface);
+          border-radius: 10px;
+          font-size: 26px;
+        }
+        .area b {
+          margin-right: auto;
+          color: var(--ink);
+          font-size: 16px;
+        }
+        .area small {
+          font-size: 13px;
+          font-weight: 600;
+        }
+        .lookup,
+        .catalog,
+        .areas {
+          display: flex;
+          border: 1px solid var(--line);
+          background: var(--surface);
+          border-radius: 12px;
+          min-height: 0;
+        }
+        .lookup {
+          align-items: center;
+          padding: 0 12px;
+          flex: none;
+          height: 44px;
+          gap: 10px;
+          color: var(--sub);
+          font-size: 16px;
+        }
+        .lookup input {
+          flex: auto;
+          min-width: 0;
+          color: var(--ink);
+        }
+        .catalog {
+          flex: auto;
+          overflow: hidden;
+        }
+        .catalog > div {
+          overflow: auto;
+          scrollbar-width: thin;
+          scrollbar-color: var(--line) transparent;
+          overscroll-behavior: contain;
+        }
+        .categories {
+          width: 39%;
+          background: color-mix(in oklab, var(--line) 28%, var(--paper));
+          color: var(--sub);
+          font-size: 13px;
+        }
+        .items {
+          flex: 1;
+        }
+        .items p {
+          margin: 12px;
+          color: var(--sub);
+        }
+        .catalog button {
+          width: 100%;
+          height: 46px;
+          gap: 9px;
+          justify-content: start;
+          padding: 0 12px;
+        }
+        .categories svg {
+          font-size: 16px;
+        }
+        .categories [aria-pressed='true'] {
+          color: var(--accent);
+          box-shadow: inset 3px 0 var(--accent);
+          font-weight: 600;
+          background: var(--surface);
+        }
+        .items svg {
+          width: 30px;
+          height: 24px;
+          stroke: none;
+        }
+        .items button::after {
+          content: '';
+          width: 15px;
+          height: 15px;
+          border-radius: 50%;
+          border: 1px solid #a3abb7;
+          margin-left: auto;
+        }
+        .items [aria-pressed='true']::after {
+          background: var(--accent);
+          box-shadow: inset 0 0 0 3px var(--surface);
+        }
+        .summary {
+          display: flex;
+          align-items: center;
+          flex: none;
+          height: 44px;
+          font-size: 13px;
+          font-weight: 600;
+          gap: 7px;
+          padding: 0 7px;
+        }
+        .summary b {
+          padding: 0 7px;
+          background: var(--accent);
+          color: var(--surface);
+          border-radius: 7px;
+        }
+        .summary button {
+          margin-left: auto;
+          color: var(--sub);
+          height: 44px;
+          gap: 8px;
+        }
+        .summary svg {
+          font-size: 16px;
+        }
+        .areas {
+          position: absolute;
+          inset: 10px;
+          padding: 10px;
+          flex-direction: column;
+          overflow: auto;
+        }
+        .areas button {
+          flex: none;
+          height: 46px;
+          gap: 10px;
+          justify-content: start;
+          padding: 0 10px;
+          border-radius: 8px;
+        }
+        .areas [aria-pressed='true'] {
+          color: var(--accent);
+          background: var(--paper);
+          font-weight: 600;
+        }
+        @media (hover: hover) {
+          .planet-key:hover::before {
+            border-color: #f7d18e;
+            box-shadow: 0 0 15px #d6ad5754;
+          }
+          .planet-key:hover .orb-sm {
+            transform: scale(1.12);
+          }
+          .dismiss:hover {
+            color: #ffe5ad;
+            background-color: #ffe5ad1a;
+          }
+          .items button:hover,
+          .areas button:hover,
+          .categories button:hover {
+            background: var(--paper);
+          }
+        }
+      }
+
+      @container planets (aspect-ratio < 9/10) {
+        #ky-planets .toponym {
+          left: 59%;
+          top: calc(17% + min(12cqh, 16cqw));
+          font-size: 15px;
+        }
+      }
+      @container planets (width < 576px) or ((width < 832px) and (height >= 480px)) {
+        #ky-planets {
+          .map-ui {
+            flex-direction: column-reverse;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 10px max(10px, env(safe-area-inset-bottom));
+          }
+          .rail {
+            flex-direction: row;
+            width: min(100%, 352px);
+            padding: 4px;
+          }
+          .rail > * {
+            flex: 1;
+            height: 56px;
+            gap: 2px;
+          }
+          .filter-box {
+            width: min(100%, 480px);
+            height: min(624px, 66.667cqh);
+          }
+          .bar {
+            height: 54px;
+            padding: 6px 9px 0 6px;
+            gap: 5px;
+          }
+          .bar strong {
+            font-size: 16px;
+            letter-spacing: 0;
+          }
+          .bar .emblem {
+            display: none;
+          }
+          .grip {
+            display: block;
+            position: absolute;
+            left: calc(50% - 40px);
+            top: 0;
+            width: 80px;
+            height: 44px;
+            touch-action: none;
+          }
+          .grip::before {
+            content: '';
+            position: absolute;
+            top: 6px;
+            left: 20px;
+            width: 40px;
+            height: 4px;
+            border-radius: 3px;
+            background: #ffebc7ad;
+          }
+          .dismiss {
+            order: -1;
+          }
+          .planet-key {
+            gap: 6px;
+            padding-right: 6px;
+          }
+          .planet-key b {
+            letter-spacing: 0;
+            font-size: 13px;
+          }
+          .orb-sm {
+            width: 32px;
+          }
+          .filter-content {
+            padding: 9px 10px 4px;
+          }
+          .catalog button {
+            padding: 0 8px;
+            gap: 6px;
+          }
+          .items {
+            font-size: 13px;
+          }
+          .items svg {
+            width: 26px;
+          }
+        }
+      }
+      @container planets (width < 336px) {
+        #ky-planets .planet-key {
+          gap: 4px;
+          padding-right: 5px;
+        }
+      }
+      @container planets (height < 480px) and (width >= 576px) {
+        #ky-planets {
+          .map-ui {
+            padding: 10px max(10px, env(safe-area-inset-right)) 10px
+              max(10px, env(safe-area-inset-left));
+            gap: 8px;
+          }
+          .rail {
+            width: 68px;
+          }
+          .rail > * {
+            flex-basis: 55px;
+          }
+          .filter-box {
+            width: min(380px, 54%);
+          }
+          .bar {
+            height: 48px;
+            gap: 6px;
+            padding-inline: 9px 4px;
+          }
+          .bar strong {
+            font-size: 16px;
+          }
+          .bar .emblem {
+            font-size: 27px;
+          }
+          .filter-content {
+            padding: 8px 10px 3px;
+          }
+          .catalog button {
+            padding: 0 8px;
+            gap: 6px;
+          }
+          .items {
+            font-size: 13px;
+          }
+          .items svg {
+            width: 26px;
+          }
+        }
+      }
+      @container planets (height < 420px) {
+        #ky-planets {
+          .filter-content {
+            display: grid;
+            grid-template-columns: 39% minmax(0, 1fr);
+            grid-template-rows: 44px 1fr 44px;
+            gap: 5px;
+          }
+          .area {
+            height: 44px;
+            font-size: 14px;
+            padding-inline: 9px;
+          }
+          .area span,
+          .area small {
+            display: none;
+          }
+          .area b {
+            font-size: 14px;
+          }
+          .catalog,
+          .summary {
+            grid-column: 1/-1;
+          }
+        }
+      }
+
+      #ky-planets {
+        .space,
+        .galaxy,
+        .sky-shade,
+        .astrolabe,
+        .departing,
+        .world,
+        .globe {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+        }
+        .space {
+          --aura: #46bfff;
+          --diameter: min(44cqw, 55cqh);
+          background: #071021;
+          color: #fff4dd;
+          touch-action: pan-y;
+          isolation: isolate;
+          overflow: hidden;
+        }
+        .space[data-world='1'] {
+          --aura: #be7bff;
+        }
+        .galaxy {
+          object-fit: cover;
+          transition: filter 0.66s;
+        }
+        .space[data-world='1'] .galaxy {
+          filter: hue-rotate(52deg) saturate(1.2);
+        }
+        .sky-shade {
+          background:
+            radial-gradient(ellipse 65% 70% at 50% 45%, transparent 54%, #040918a8),
+            linear-gradient(transparent 68%, #060d20d9);
+        }
+        .constellation {
+          position: absolute;
+          width: 36%;
+          height: auto;
+          right: 4%;
+          top: 5%;
+          opacity: 0.5;
+          stroke-width: 0.65px;
+          color: #ffe3a0;
+          stroke-opacity: 0.57;
+        }
+        .space-head {
+          position: absolute;
+          inset: max(18px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) auto
+            max(30px, env(safe-area-inset-left));
+          display: flex;
+          gap: 12px;
+          align-items: center;
+          z-index: 2;
+        }
+        .space-head strong {
+          font-size: 18px;
+          font-weight: 600;
+          letter-spacing: 0.12em;
+          color: #fff1ce;
+        }
+        .exit {
+          margin-left: auto;
+          width: 44px;
+          height: 44px;
+          border-radius: 50%;
+          font-size: 19px;
+          background: #121e3977;
+          border: 1px solid #fbd9a488;
+          color: #ffe2ad;
+        }
+        .observatory {
+          position: absolute;
+          left: 32%;
+          top: 46%;
+          width: var(--diameter);
+          aspect-ratio: 1;
+          transform: translate(-50%, -50%);
+        }
+        .astrolabe,
+        .departing {
+          color: #ffe1a1;
+        }
+        .halo {
+          position: absolute;
+          inset: -38%;
+          background: radial-gradient(
+            closest-side,
+            var(--aura) 49%,
+            color-mix(in srgb, var(--aura) 25%, transparent) 59%,
+            transparent 94%
+          );
+          opacity: 0.63;
+        }
+        .orbit-lines,
+        .orbit-trail {
+          position: absolute;
+          max-width: none;
+          max-height: none;
+          width: 147%;
+          height: 147%;
+          top: -23.5%;
+          left: -23.5%;
+          overflow: visible;
+        }
+        .orbit-lines {
+          stroke-width: 0.9;
+          opacity: 0.44;
+        }
+        .orbit-lines circle[stroke-dasharray] {
+          stroke-linecap: butt;
+        }
+        .orbit-trail {
+          stroke-width: 1;
+          stroke-opacity: 0.73;
+          filter: drop-shadow(0 0 4px #ffcd75);
+        }
+        .orbit-trail circle {
+          fill: #fff5c6;
+        }
+        .moon {
+          position: absolute;
+          left: 90%;
+          top: 1%;
+          width: 10%;
+          aspect-ratio: 1;
+          border-radius: 50%;
+          background: radial-gradient(at 18% 32%, #fff7cb, #98857a 23%, #4a4452 42%, #0d152b 68%);
+          box-shadow: -2px 0 5px #ffe9bc6b;
+        }
+        .globe {
+          border-radius: 50%;
+          box-shadow:
+            -5px -4px 25px var(--aura),
+            -2px -2px 4px #eefaff;
+        }
+        .sunrise {
+          position: absolute;
+          width: 49%;
+          aspect-ratio: 1;
+          left: -11%;
+          top: -9%;
+          border-radius: 50%;
+          background: radial-gradient(
+            closest-side,
+            #fff 0 4%,
+            #fffad878 15%,
+            #ffd27e30 41%,
+            transparent
+          );
+          mix-blend-mode: screen;
+        }
+        .sunrise::after {
+          content: '';
+          position: absolute;
+          inset: 49% -40%;
+          background: linear-gradient(90deg, transparent, #fff8d0, transparent);
+          filter: blur(1px);
+        }
+        .bands {
+          display: none;
+          position: absolute;
+          inset: 25% -27%;
+          transform: rotate(-24deg);
+          background: radial-gradient(
+            ellipse closest-side,
+            transparent 0 69%,
+            #f2c49a3b 70% 74%,
+            #ffde9caa 74.5% 75%,
+            #efb69055 75% 84%,
+            #ffebc4b0 85% 85.5%,
+            #af91ca4d 86% 87%,
+            transparent 88% 90%,
+            #ffdeb674 90.6% 91%,
+            transparent 91% 96%,
+            #d897de9c 97%,
+            transparent 98% 100%
+          );
+        }
+        [data-world='1'] .bands {
+          display: block;
+        }
+        .near {
+          clip-path: inset(50% 0 0);
+        }
+        .destination {
+          position: absolute;
+          top: 46%;
+          left: 76%;
+          transform: translate(-50%, -50%);
+          width: 37%;
+          text-align: center;
+        }
+        .insignia,
+        .location,
+        .route {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .insignia {
+          font:
+            600 13px/1.5 Georgia,
+            serif;
+          letter-spacing: 0.4em;
+          color: #f6d9a2;
+          gap: 8px;
+        }
+        .insignia::before,
+        .insignia::after,
+        .route::before,
+        .route::after {
+          content: '';
+          width: 15%;
+          height: 1px;
+          background: linear-gradient(90deg, transparent, #e1be7cbd);
+        }
+        .insignia::after,
+        .route::after {
+          transform: scaleX(-1);
+        }
+        .destination h2 {
+          font:
+            600 clamp(40px, 5.45cqw, 78px)/1.32 'Songti SC',
+            'STSong',
+            'SimSun',
+            serif;
+          color: #fff5dc;
+          text-shadow:
+            0 0 26px #ffe7b444,
+            0 3px 4px #13203d;
+          letter-spacing: 0.16em;
+          text-indent: 0.16em;
+          margin: 14px 0 18px;
+        }
+        .location {
+          font-size: 15px;
+          color: #c5d4e3;
+          gap: 8px;
+          letter-spacing: 0.09em;
+        }
+        .location svg {
+          color: #ffe0a1;
+          font-size: 17px;
+        }
+        .location b {
+          color: #ffe6b7;
+          font-weight: 500;
+        }
+        .location i {
+          width: 3px;
+          height: 3px;
+          border-radius: 50%;
+          background: currentColor;
+        }
+        .travel {
+          position: relative;
+          margin: clamp(26px, 6cqh, 52px) auto 0;
+          padding: 0 18px;
+          width: min(94%, 246px);
+          height: 53px;
+          border-radius: 40px;
+          color: #283450;
+          background: linear-gradient(172deg, #fff8e0, #f7d89c);
+          box-shadow:
+            inset 0 0 0 2px #ffeaba,
+            0 0 0 2px #22314b,
+            0 0 0 3px #efd29b99,
+            0 7px 33px #0006;
+          justify-content: space-between;
+          font-size: 16px;
+          letter-spacing: 0.12em;
+          font-weight: 650;
+          transition:
+            box-shadow 0.25s,
+            transform 0.25s;
+        }
+        .travel svg {
+          color: #977449;
+          font-size: 16px;
+        }
+        .travel::before {
+          position: absolute;
+          content: '';
+          inset: 4px;
+          border: 1px solid #ae895a9c;
+          border-radius: inherit;
+        }
+        .route {
+          position: absolute;
+          height: 64px;
+          bottom: max(6cqh, env(safe-area-inset-bottom));
+          inset-inline: 0;
+          gap: 20px;
+        }
+        .route button {
+          height: 60px;
+          gap: 18px;
+          font-size: 16px;
+          font-weight: 600;
+          letter-spacing: 0.09em;
+          white-space: nowrap;
+          color: #c4cada;
+          border-radius: 8px;
+          padding: 0 10px;
+        }
+        .route span {
+          width: 38px;
+          aspect-ratio: 1;
+          border-radius: 50%;
+          position: relative;
+          transition: transform 0.35s var(--ease);
+        }
+        .route canvas {
+          width: 100%;
+          height: 100%;
+          border-radius: 50%;
+          display: block;
+          box-shadow: 0 0 10px #86d7ff77;
+        }
+        .route [aria-pressed='true'] {
+          color: #ffe1a5;
+        }
+        .route [aria-pressed='true'] span {
+          transform: scale(1.12);
+          box-shadow: 0 0 22px #f8da945e;
+        }
+        .route [aria-pressed='true'] span::before,
+        .route [aria-pressed='true'] span::after {
+          content: '';
+          position: absolute;
+          inset: -5px;
+          border: 1px solid #ffdf94;
+          border-radius: 50%;
+        }
+        .route [aria-pressed='true'] span::after {
+          inset: -8px;
+          border-style: dashed;
+          border-color: #ffd38499;
+        }
+        .route [aria-current]::after {
+          content: '';
+          width: 6px;
+          height: 6px;
+          margin: 0 0 0 -8px;
+          background: #ffe2a0;
+          transform: rotate(45deg);
+          box-shadow: 0 0 7px #ffda80;
+        }
+        .connector {
+          display: grid;
+          place-items: center;
+          position: relative;
+          width: min(10%, 118px);
+          color: #f8d795;
+        }
+        .connector::before {
+          position: absolute;
+          content: '';
+          inset: 50% 0 auto;
+          height: 1px;
+          background: #ffdc9380;
+        }
+        @media (hover: hover) {
+          .exit:hover {
+            color: #ffe5ad;
+            background-color: #ffe5ad1a;
+          }
+          .route button:hover {
+            color: #ffe5ad;
+            text-shadow: 0 0 14px #efba63ad;
+          }
+          .travel:hover {
+            box-shadow:
+              0 0 0 3px #ffeaba80,
+              0 0 24px #ffcf7d80;
+            transform: translateY(-2px);
+          }
+        }
+      }
+
+      @container planets (width < 680px) and (height >= 480px), (width < 576px) {
+        #ky-planets {
+          .space {
+            --diameter: min(60cqw, 36cqh);
+          }
+          .space-head {
+            inset: max(12px, env(safe-area-inset-top)) 14px auto 17px;
+            gap: 8px;
+          }
+          .space-head .emblem {
+            font-size: 27px;
+          }
+          .space-head strong {
+            font-size: 16px;
+          }
+          .constellation {
+            width: 60%;
+            top: 2%;
+          }
+          .observatory {
+            left: 50%;
+            top: 31%;
+          }
+          .destination {
+            left: 50%;
+            top: 68.5%;
+            width: 90%;
+          }
+          .insignia {
+            font-size: 11px;
+          }
+          .destination h2 {
+            font-size: clamp(30px, 5.6cqh, 48px);
+            margin: 6px 0;
+          }
+          .location {
+            font-size: 14px;
+          }
+          .travel {
+            margin-top: clamp(16px, 3.5cqh, 32px);
+            height: 46px;
+            width: min(76%, 250px);
+          }
+          .route {
+            bottom: max(3.5cqh, env(safe-area-inset-bottom));
+            gap: 8px;
+          }
+          .route::after,
+          .route::before {
+            width: 6%;
+          }
+          .route button {
+            gap: 13px;
+            padding: 0 5px;
+            font-size: 14px;
+          }
+          .route span {
+            width: 32px;
+          }
+          .connector {
+            width: 8%;
+          }
+        }
+      }
+      @container planets (height < 480px) and (width >= 576px) {
+        #ky-planets {
+          .space {
+            --diameter: min(38cqw, 51cqh);
+          }
+          .space-head {
+            inset: 7px max(10px, env(safe-area-inset-right)) auto
+              max(14px, env(safe-area-inset-left));
+          }
+          .space-head strong {
+            font-size: 15px;
+          }
+          .space-head .emblem {
+            font-size: 26px;
+          }
+          .destination,
+          .observatory {
+            top: 45%;
+          }
+          .destination h2 {
+            font-size: 36px;
+            margin: 4px 0 8px;
+          }
+          .location {
+            font-size: 13px;
+          }
+          .travel {
+            margin-top: 19px;
+            height: 44px;
+            font-size: 15px;
+          }
+          .route {
+            bottom: max(3px, env(safe-area-inset-bottom));
+            height: 54px;
+          }
+          .route button {
+            height: 50px;
+            font-size: 14px;
+          }
+          .route span {
+            width: 28px;
+          }
+        }
+      }
+      @container planets (width < 576px) and (height < 560px) {
+        #ky-planets {
+          .space {
+            --diameter: min(50cqw, 30cqh);
+          }
+          .observatory {
+            top: 30%;
+          }
+          .destination {
+            top: 66%;
+          }
+          .insignia {
+            display: none;
+          }
+          .destination h2 {
+            font-size: 25px;
+            margin: 0;
+          }
+          .travel {
+            margin-top: 10px;
+            height: 44px;
+          }
+          .route {
+            bottom: 1%;
+            height: 48px;
+          }
+          .route button {
+            height: 46px;
+          }
+          .route span {
+            width: 26px;
+          }
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #ky-planets * {
+          transition: none !important;
+        }
+      }
+
+      body {
+        margin: 0;
+        background: #071121;
+      }
+      #ky-planets {
+        height: 100dvh;
+        border-radius: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="ky-planets" lang="zh-CN" aria-label="地图与星球切换">
+      <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+        <symbol id="kp-needle" viewBox="0 0 40 40">
+          <circle cx="20" cy="20" r="14.5" fill="none" stroke="currentColor" stroke-width="1.3" />
+          <path d="M8 8l24 24M8 32 32 8" stroke="currentColor" />
+          <path
+            d="M20 0l4.4 15.6L40 20l-15.6 4.4L20 40l-4.4-15.6L0 20l15.6-4.4Z"
+            fill="currentColor"
+          />
+          <path d="m20 11 3 6 6 3-6 3-3 6-3-6-6-3 6-3Z" fill="#283852" />
+          <circle cx="20" cy="20" r="2" fill="currentColor" />
+        </symbol>
+        <symbol id="kp-x" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5" /></symbol>
+        <symbol id="kp-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></symbol>
+        <symbol id="kp-pin" viewBox="0 0 24 24">
+          <path d="M20 10q0 4-8 12Q4 14 4 10a8 8 0 1 1 16 0Z" />
+          <circle cx="12" cy="10" r="3" />
+        </symbol>
+        <symbol id="kp-star" viewBox="0 0 24 24">
+          <path
+            d="M12 0Q13 11 24 12Q13 13 12 24Q11 13 0 12Q11 11 12 0"
+            fill="currentColor"
+            stroke="none"
+          />
+        </symbol>
+        <symbol id="kp-fish" viewBox="0 0 36 24">
+          <path
+            d="M7 13 1 6Q-1 10 4 14L1 19 9 16M12 9 13 3Q16 2 22 8M18 16 14 21 11 16"
+            fill="currentColor"
+            stroke="#474867"
+            stroke-width=".7"
+          />
+          <path
+            d="M6 14Q20 -2 33 13Q35 17 24 18Q12 18 6 14Z"
+            fill="currentColor"
+            stroke="#574152"
+            stroke-width=".9"
+          />
+          <path d="M10 15Q21 10 33 14Q29 20 10 15" fill="#fff5ce" opacity=".85" />
+          <path
+            d="M9 13Q13 12 20 9M22 7Q19 12 23 16"
+            fill="none"
+            stroke="#fff3ce"
+            stroke-width="1.6"
+          />
+          <circle cx="27" cy="11" r="2.1" fill="#fff" />
+          <circle cx="27" cy="11" r="1.5" fill="#24263d" />
+        </symbol>
+        <symbol id="kp-diamond" viewBox="0 0 24 24">
+          <path d="M12 1 21 12 12 23 3 12Z" stroke="currentColor" fill="none" />
+          <path d="M12 6 16 12 12 18 8 12Z" fill="currentColor" stroke="none" />
+        </symbol>
+      </svg>
+      <section class="terrain" aria-label="地图">
+        <canvas class="land" aria-hidden="true"></canvas>
+        <div class="toponym" aria-hidden="true">蒙德城</div>
+        <div class="waypoints" aria-hidden="true"></div>
+        <div class="map-ui">
+          <nav class="rail" aria-label="地图菜单">
+            <button class="filter-key" aria-expanded="true" aria-controls="kp-filter">
+              <svg viewBox="0 0 24 24">
+                <path d="M2 5h11m4 0h5M2 12h4m4 0h12M2 19h11m4 0h5" />
+                <circle cx="15" cy="5" r="2" />
+                <circle cx="8" cy="12" r="2" />
+                <circle cx="15" cy="19" r="2" /></svg
+              >过滤
+            </button>
+            <span class="unavailable"
+              ><svg><use href="#kp-pin" /></svg>追踪</span
+            >
+            <span
+              ><svg viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="10" />
+                <ellipse cx="12" cy="12" rx="5" ry="10" />
+                <path d="M2 12h20" /></svg
+              >语言</span
+            >
+            <span
+              ><svg viewBox="0 0 24 24">
+                <path d="m9 2 6 0 1 3 3 1 3 5-2 2 1 4-4 4-3-1-3 2-5-2v-3l-4-2V9l3-1 1-4Z" />
+                <circle cx="12" cy="12" r="3.4" /></svg
+              >设置</span
+            >
+          </nav>
+          <div class="filter-box" id="kp-filter">
+            <div class="bar">
+              <svg class="emblem" aria-hidden="true"><use href="#kp-needle" /></svg>
+              <strong>物品过滤</strong>
+              <button class="grip" aria-label="收起过滤面板"></button>
+              <button
+                class="planet-key"
+                aria-haspopup="dialog"
+                aria-controls="kp-dialog"
+                aria-expanded="false"
+              >
+                <span class="orb-sm"
+                  ><canvas width="88" height="88"></canvas><svg><use href="#kp-star" /></svg
+                ></span>
+                <b>提瓦特</b>
+                <svg class="chevron"><use href="#kp-next" /></svg>
+              </button>
+              <button class="dismiss" aria-label="关闭过滤面板">
+                <svg><use href="#kp-x" /></svg>
+              </button>
+            </div>
+            <div class="filter-content">
+              <button class="area" aria-expanded="false">
+                <span
+                  ><svg><use href="#kp-needle" /></svg
+                ></span>
+                <b>蒙德</b><small>切换地区</small><svg class="chevron"><use href="#kp-next" /></svg>
+              </button>
+              <label class="lookup">
+                <svg viewBox="0 0 24 24">
+                  <circle cx="10" cy="10" r="8" />
+                  <path d="m16 16 6 6" />
+                </svg>
+                <input type="search" aria-label="搜索物品" placeholder="搜索物品" />
+              </label>
+              <div class="catalog">
+                <div class="categories"></div>
+                <div class="items"></div>
+              </div>
+              <div class="summary">
+                <svg viewBox="0 0 24 24">
+                  <path d="m2 5 2 2 4-4M12 5h10M2 13l2 2 4-4m4 2h10M2 21l2 2 4-4m4 2h10" />
+                </svg>
+                已选物品 <b>0</b>
+                <button disabled>
+                  <svg viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 4 9" /></svg>清空选择
+                </button>
+              </div>
+              <div class="areas" hidden></div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section
+        class="space"
+        id="kp-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="切换星球"
+        hidden
+      >
+        <canvas class="galaxy" width="1080" height="740" aria-hidden="true"></canvas>
+        <div class="sky-shade"></div>
+        <svg class="constellation" viewBox="0 0 365 162" aria-hidden="true">
+          <path
+            d="M5 93 59 63 151 100 195 56 245 77 317 38 337 14M59 63 109 23 195 56 156 141 151 100M109 23 151 100"
+          />
+          <g fill="currentColor">
+            <circle cx="5" cy="93" r="2" />
+            <circle cx="59" cy="63" r="2" />
+            <circle cx="109" cy="23" r="3" />
+            <circle cx="151" cy="100" r="2" />
+            <circle cx="195" cy="56" r="3" />
+            <circle cx="245" cy="77" r="2" />
+            <circle cx="317" cy="38" r="1.5" />
+            <circle cx="337" cy="14" r="2" />
+            <circle cx="156" cy="141" r="2" />
+          </g>
+        </svg>
+        <div class="space-head">
+          <svg class="emblem"><use href="#kp-needle" /></svg>
+          <strong>切换星球</strong>
+          <button class="exit" aria-label="取消并返回地图">
+            <svg><use href="#kp-x" /></svg>
+          </button>
+        </div>
+        <div class="observatory" aria-hidden="true">
+          <div class="astrolabe">
+            <div class="halo"></div>
+            <svg class="orbit-lines" viewBox="-250 -250 500 500">
+              <circle r="203" stroke-dasharray=".8 3.7" stroke-width="5" />
+              <circle r="212" />
+              <circle r="190" opacity=".55" />
+              <path d="M0 -226V-186M0 226V186M-226 0H-186M226 0H186" />
+              <g transform="rotate(-24)">
+                <ellipse rx="264" ry="95" />
+                <ellipse rx="302" ry="106" stroke-dasharray="2 5" />
+                <circle cx="-264" r="4" />
+                <circle cx="264" r="4" />
+              </g>
+              <g transform="rotate(36)"><ellipse rx="322" ry="150" opacity=".5" /></g>
+              <g transform="rotate(64)">
+                <circle cx="212" r="5" />
+                <circle cx="-212" r="5" />
+              </g>
+            </svg>
+            <div class="moon"></div>
+            <div class="world">
+              <div class="bands"></div>
+              <canvas class="globe" width="544" height="544"></canvas>
+              <div class="bands near"></div>
+              <div class="sunrise"></div>
+            </div>
+            <svg class="orbit-trail" viewBox="-250 -250 500 500">
+              <g transform="rotate(-24)">
+                <path d="M-264 0a264 95 0 0 0 528 0" />
+                <circle cx="158" cy="76" r="4" />
+              </g>
+              <use href="#kp-star" x="163" y="-13" width="24" height="24" />
+              <use href="#kp-star" x="-185" y="131" width="15" height="15" />
+            </svg>
+          </div>
+        </div>
+        <div class="destination">
+          <div class="details" aria-live="polite" aria-atomic="true">
+            <div class="insignia">
+              <svg><use href="#kp-star" /></svg><span>TEYVAT</span
+              ><svg><use href="#kp-star" /></svg>
+            </div>
+            <h2>提瓦特</h2>
+            <div class="location">
+              <svg><use href="#kp-pin" /></svg><span>当前所在</span><i></i><b>蒙德</b>
+            </div>
+          </div>
+          <button class="travel">
+            <svg><use href="#kp-diamond" /></svg><span>返回地图</span
+            ><svg><use href="#kp-diamond" /></svg>
+          </button>
+        </div>
+        <div class="route" role="group" aria-label="预览星球">
+          <button aria-pressed="true">
+            <span><canvas width="88" height="88"></canvas></span>提瓦特
+          </button>
+          <div class="connector">
+            <svg><use href="#kp-star" /></svg>
+          </div>
+          <button aria-pressed="false">
+            <span><canvas width="88" height="88"></canvas></span>绮砂星
+          </button>
+        </div>
+      </section>
+    </div>
+    <script>
+      ;(() => {
+        // The two fictional surfaces share a seamless noise field. Only longitude changes per frame.
+        function createSky() {
+          const tau = Math.PI * 2
+          const clamp = (x) => Math.min(1, Math.max(0, x))
+          const mix = (a, b, t) => a + (b - a) * t
+          let seed = 8765
+          const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+          const grid = Float32Array.from({ length: 65536 }, random)
+          function noise(x, y, period = 256) {
+            const i = Math.floor(x),
+              j = Math.floor(y)
+            const a = i & (period - 1),
+              b = (i + 1) & (period - 1)
+            const p = (j & 255) * 256,
+              q = ((j + 1) & 255) * 256
+            x -= i
+            y -= j
+            x *= x * (3 - 2 * x)
+            y *= y * (3 - 2 * y)
+            return mix(mix(grid[p + a], grid[p + b], x), mix(grid[q + a], grid[q + b], x), y)
+          }
+          function fractal(x, y, frequency, octaves, persistence = 0.56) {
+            let sum = 0,
+              power = 1,
+              norm = 0
+            for (let k = 0; k < octaves; k++) {
+              sum +=
+                (noise(x * frequency, y * frequency + 13 * k, Math.min(256, frequency)) - 0.5) *
+                power
+              norm += power
+              power *= persistence
+              frequency *= 2
+            }
+            return sum / norm
+          }
+
+          const width = 1024,
+            height = width / 2
+          const surfaces = [
+            new Uint8ClampedArray(width * height * 4),
+            new Uint8ClampedArray(width * height * 4),
+          ]
+          function makeSurfaces() {
+            for (let y = 0; y < height; y++) {
+              let previous = 0
+              for (let x = 0; x < width; x++) {
+                const u = x / width,
+                  v = y / width
+                const k = 4 * (x + y * width)
+                const dx = fractal(u, v + 5, 8, 4)
+                const dy = fractal(u, v + 8, 8, 4)
+                const h = fractal(u + dx * 0.09, v + dy * 0.095, 8, 7, 0.63)
+                const ridge = Math.min(1, Math.max(-1, (h - previous) * 26))
+                previous = h
+                const rain = fractal(u + dy * 0.18, v + dx * 0.16, 16, 6, 0.64)
+                const mist = fractal(u + dy * 0.065, v + dx * 0.1, 32, 5)
+                const ice = clamp((Math.abs(v - 0.25) - 0.16 + h * 0.18 + rain * 0.08) * 36)
+                const cloud = Math.max(ice, clamp((rain + mist * 0.55 + dy * 0.25 - 0.063) * 5.2))
+                const dirt = clamp(h * 3.4 + rain + 0.1)
+                const coast = clamp(1 - Math.abs(h - 0.028) * 11)
+                const rock = h > 0.028
+                const light = rock ? 1 + ridge * 0.34 : 1 + ridge * 0.08
+                const r = rock ? 47 + dirt * 165 + coast * 55 : 9 + 32 * coast
+                const g = rock ? 139 + dirt * 62 + coast * 47 : 66 + 147 * coast + 83 * rain
+                const b = rock ? 104 + dirt * 18 + coast * 43 : 149 + 73 * coast + 80 * rain
+                const sea = surfaces[0],
+                  dune = surfaces[1]
+                sea[k] = mix(r * light, 255, cloud)
+                sea[k + 1] = mix(g * light, 255, cloud)
+                sea[k + 2] = mix(b * light, 255, cloud)
+                sea[k + 3] = rock && random() < 0.14 * coast ? 255 * random() : 0
+                const ash = clamp(
+                  0.44 + fractal(u + dx * 0.16, v * 1.6 + dy * 0.16, 8, 6) * 3.7 + mist,
+                )
+                const fault = clamp(1 - Math.abs(ash - 0.67) * 16)
+                const glow = clamp(ash * 1.7 - 0.3)
+                dune[k] = mix((65 + 188 * glow + fault * 55) * light, 255, cloud * 0.87)
+                dune[k + 1] = mix((34 + 122 * glow + fault * 53) * light, 214, cloud * 0.89)
+                dune[k + 2] = mix((121 + 87 * (1 - glow) + fault * 28) * light, 208, cloud * 0.9)
+                dune[k + 3] = fault * (140 + random() * 115)
+              }
+            }
+          }
+
+          // Orthographic sphere with a fixed sun, tilted axis, atmospheric scattering and night lights.
+          const projections = new Map()
+          function project(size) {
+            const image = new ImageData(size, size)
+            const uv = new Float32Array(size * size)
+            const rows = new Int32Array(size * size)
+            const lighting = new Float32Array(size * size * 4)
+            for (let p = 0; p < size * size; p++) {
+              const x = (((p % size) + 0.5) * 2) / size - 1
+              const y = ((Math.floor(p / size) + 0.5) * 2) / size - 1
+              const d = 1 - x * x - y * y
+              if (d <= 0) continue
+              const z = Math.sqrt(d)
+              const sun = -0.72 * x - 0.63 * y + 0.29 * z
+              const edge = (1 - z) ** 2.6
+              const day = clamp((sun + 0.13) * 1.54)
+              uv[p] = (Math.atan2(0.96 * x + 0.28 * y, z) / tau) * width + width
+              rows[p] =
+                Math.floor((0.25 + Math.asin(0.96 * y - 0.28 * x) / tau) * width) * width * 4
+              const i = p * 4
+              lighting[i] = 0.07 + day ** 0.7 * 0.5 + clamp(sun) * 0.51
+              lighting[i + 1] = 0.075 + edge * (0.4 + 0.91 * day) + Math.pow(clamp(sun), 5) * 0.12
+              lighting[i + 2] = 1 - day
+              lighting[i + 3] = clamp(edge * day * 1.5 + Math.pow(clamp(sun), 16) * 0.31)
+              image.data[i + 3] = 255 * clamp(d * size * 0.25)
+            }
+            return { image, uv, rows, lighting }
+          }
+          function paint(canvas, id, phase) {
+            const size = canvas.width
+            if (!projections.has(size)) projections.set(size, project(size))
+            const { image, uv, rows, lighting } = projections.get(size)
+            const tex = surfaces[id],
+              out = image.data
+            const shift = (phase + (id ? 0.78 : 0.838)) * width
+            for (let p = 0, i = 0; p < uv.length; p++, i += 4) {
+              if (!out[i + 3]) continue
+              const u = uv[p] + shift,
+                a = Math.floor(u),
+                t = u - a
+              const j = rows[p] + (a & 1023) * 4,
+                k = rows[p] + ((a + 1) & 1023) * 4
+              const sun = lighting[i],
+                rim = lighting[i + 1],
+                white = lighting[i + 3]
+              const lamp = lighting[i + 2] * mix(tex[j + 3], tex[k + 3], t)
+              out[i] = mix(tex[j], tex[k], t) * sun + (id ? 170 : 21) * rim + 212 * white + lamp
+              out[i + 1] =
+                mix(tex[j + 1], tex[k + 1], t) * sun +
+                (id ? 66 : 128) * rim +
+                134 * white +
+                0.62 * lamp
+              out[i + 2] =
+                mix(tex[j + 2], tex[k + 2], t) * sun + 221 * rim + 64 * white + lamp * 0.18
+            }
+            canvas.getContext('2d').putImageData(image, 0, 0)
+          }
+
+          // A diagonal dust lane behind the scene and a second, independent layer of stars.
+          function nebula(canvas) {
+            seed = 142
+            const ctx = canvas.getContext('2d')
+            const w = canvas.width,
+              h = canvas.height
+            const pixels = ctx.createImageData(w, h)
+            for (let y = 0, i = 0; y < h; y++) {
+              for (let x = 0; x < w; x++, i += 4) {
+                const u = x / w,
+                  v = y / h
+                const f = fractal(u, v * 0.7, 4, 7, 0.67)
+                const lane = Math.abs(v + u * 0.59 - 0.75 + f * 0.37)
+                const dust = fractal(u + f * 0.17, v * 0.7 - f * 0.2, 8, 6, 0.63)
+                const density = Math.exp(-lane * 7) * (0.44 + dust * 2 + f * 0.6)
+                const haze = Math.max(0, density) * (1.05 - 0.57 * u)
+                const grain = random() * 4
+                pixels.data[i] = 5 + haze * 64 + Math.max(0, f) * 26 + grain
+                pixels.data[i + 1] = 12 + haze * (110 - 55 * u) + f * 14 + grain
+                pixels.data[i + 2] = 30 + haze * 169 + dust * 18 + grain + 10 * (1 - v)
+                pixels.data[i + 3] = 255
+              }
+            }
+            ctx.putImageData(pixels, 0, 0)
+            for (let i = 0; i < 2800; i++) {
+              const x = random() * w,
+                y = random() * h
+              const size = 0.27 + random() ** 7 * 0.95
+              ctx.fillStyle = random() > 0.84 ? '#ffe3a1' : '#d2ebff'
+              ctx.globalAlpha = 0.19 + random() * 0.78
+              ctx.beginPath()
+              ctx.arc(x, y, size, 0, tau)
+              ctx.fill()
+              if (i % 121 === 0) {
+                ctx.fillRect(x - 4, y - 0.45, 8, 0.9)
+                ctx.fillRect(x - 0.45, y - 4, 0.9, 8)
+              }
+            }
+            ctx.globalAlpha = 1
+          }
+          makeSurfaces()
+          return { paint, nebula }
+        }
+
+        function drawMapArt(canvas, index) {
+          const { width: w, height: h } = canvas,
+            ctx = canvas.getContext('2d'),
+            dusk = index === 1
+          const narrow = w < h * 0.9,
+            ox = w * (narrow ? 0.59 : 0.75),
+            oy = h * (narrow ? 0.17 : 0.36)
+          const scale = Math.min(w / (narrow ? 525 : 910), h / 660)
+          let seed = dusk ? 4321 : 237
+          const random = () => (seed = Math.imul(16807, seed) >>> 0) / 4294967296
+          const grid = Float32Array.from({ length: 65536 }, random)
+          function noise(x, y) {
+            const u = Math.floor(x),
+              v = Math.floor(y),
+              k = u + v * 251
+            x -= u
+            y -= v
+            x *= x * (3 - 2 * x)
+            y *= y * (3 - 2 * y)
+            return (
+              ((1 - x) * grid[k & 65535] + x * grid[(k + 1) & 65535]) * (1 - y) +
+              ((1 - x) * grid[(k + 251) & 65535] + x * grid[(k + 252) & 65535]) * y
+            )
+          }
+
+          // The coast, mountain ledges and water depth share a single height field.
+          const colors = (
+            dusk
+              ? '41396b 554889 6961a5 928ac0 c6bfde fce7e1 f4bf8c d88c77 ca786b a85561 793e58 905467 bd7480 d78675 f6af77 ffc991'
+              : '215581 26769e 328db2 49acc4 70caca cbefdc f5e8af cdd982 b7d880 9bc66d 71a767 518e67 709f65 93b775 bcc97d e1d290'
+          )
+            .split(' ')
+            .map((c) => parseInt(c, 16))
+          const res = Math.min(scale * 1.25, 1.4),
+            layer = document.createElement('canvas')
+          const W = (layer.width = Math.ceil((w * res) / scale)),
+            H = (layer.height = Math.ceil((h * res) / scale))
+          const g = layer.getContext('2d'),
+            img = g.createImageData(W, H),
+            heights = new Float32Array(W * H)
+          const ledges = dusk ? 24 : 29
+          for (let j = 0, k = 0; j < H; j++)
+            for (let i = 0; i < W; i++, k++) {
+              const x = i / res - ox / scale,
+                y = j / res - oy / scale
+              const broad = noise(x / 95, y / 95),
+                low = noise(y / 37, x / 37)
+              const fine = noise(x / 14, y / 14) * 12 + noise(y / 5, x / 5) * 4 + random() * 1.7
+              const a = x + (low - 0.5) * 48,
+                b = y + (broad - 0.5) * 105
+              const pool = Math.hypot(a * 0.74, b) - 142
+              const river = dusk
+                ? Math.abs(a - b * 0.43 - 50) - 33
+                : Math.abs(b + a * 0.22 + 25) - 33
+              const coast =
+                Math.min(pool, river, Math.hypot(a + 330, b * 0.8) - 90) +
+                (low - 0.5) * 36 +
+                fine -
+                9
+              const z = (heights[k] =
+                coast < 0 ? coast : Math.min(1, coast / 90) * (broad * 89 + low * 40 + fine))
+              const slope = z * 2 - (heights[k - 1] ?? z) - (heights[k - W] ?? z)
+              const ledge = z % ledges,
+                cliff = z > ledges && ledge < 7
+              const color =
+                colors[
+                  z < 0
+                    ? Math.max(0, Math.ceil(5.36 + z / 19) - 1)
+                    : coast < 5
+                      ? 6
+                      : cliff
+                        ? 11
+                        : Math.min(15, Math.floor(7 + z / 15))
+                ]
+              const shade =
+                (random() - 0.5) * 7 +
+                (z < 0
+                  ? 4 * low
+                  : fine -
+                    9 +
+                    Math.max(-28, Math.min(28, slope * 4)) +
+                    (cliff ? ledge * 4 - 18 : ledge > ledges - 2 ? 17 : 0))
+              const c = img.data,
+                m = k * 4
+              c[m] = (color >> 16) + shade
+              c[m + 1] = ((color >> 8) & 255) + shade
+              c[m + 2] = (color & 255) + shade
+              c[m + 3] = 255
+            }
+          g.putImageData(img, 0, 0)
+          ctx.save()
+          ctx.drawImage(layer, 0, 0, (W * scale) / res, (H * scale) / res)
+          ctx.translate(ox, oy)
+          ctx.scale(scale, scale)
+          ctx.lineJoin = ctx.lineCap = 'round'
+          function path(shape, fill, stroke, width) {
+            const p = new Path2D(shape)
+            if (fill) {
+              ctx.fillStyle = fill
+              ctx.fill(p)
+            }
+            if (stroke) {
+              ctx.strokeStyle = stroke
+              ctx.lineWidth = width
+              ctx.stroke(p)
+            }
+          }
+          function oval(x, y, r, color, ry = r) {
+            ctx.beginPath()
+            ctx.fillStyle = color
+            ctx.ellipse(x, y, r, ry, 0, 0, Math.PI * 2)
+            ctx.fill()
+          }
+          const road = dusk
+            ? 'M-23 148Q-72 174 -94 179Q-161 208 -137 300T-240 468L-300 1010M-94 179Q-210 109 -274 226T-500 270'
+            : 'M98 105Q120 124 133 145C149 203 13 166 46 240S-8 279 -66 328S-182 314 -202 460L-300 1010M132 145C180 161 220 215 400 180'
+          path(road, null, '#8e644d70', 7)
+          path(road, null, '#f4d396', 4.5)
+          function tree(x, y, r) {
+            oval(x + 2, y + 2, r * 1.2, '#202f4940', r * 0.74)
+            oval(x, y, r, dusk ? '#67415b' : '#38725b')
+            oval(x - 1, y - 1, r * 0.86, dusk ? '#b5728b' : '#65a85b')
+            oval(x - r * 0.35, y - r * 0.5, r * 0.5, dusk ? '#ffac8f' : '#bed76e', r * 0.32)
+          }
+          for (let n = 0; n < (W * H) / (res * res * 90); n++) {
+            const i = random() * W,
+              j = random() * H,
+              z = heights[Math.floor(j) * W + Math.floor(i)]
+            const x = i / res - ox / scale,
+              y = j / res - oy / scale
+            if (z < -18 && random() < 0.18) oval(x, y, 2 + random() * 6, '#cdfcea68', 0.65)
+            if (z > 8 && noise(x / 31, y / 32) > 0.62) tree(x, y, 2.5 + random() * 4)
+          }
+
+          // Raised citadel, causeway and terraced houses.
+          const island = dusk
+            ? 'M-66 0L-35 -52L19 -62L70 -16L52 41L12 64L-38 44Z'
+            : 'M-78 -20L-41 -55L15 -53L65 -20L60 13L30 53L-33 45L-62 24Z'
+          ctx.save()
+          ctx.translate(4, 8)
+          path(island, '#23446485', '#ceffff60', 16)
+          path(island, null, '#2353738a', 10)
+          ctx.restore()
+          path(island, '#d9c695', '#4e5966', 8)
+          path(island, null, '#ffedc0', 5)
+          const bridge = dusk ? 'M14 52L-23 148' : 'M31 42L100 105'
+          path(bridge, null, '#354f61', 13)
+          path(bridge, null, '#f5eac6', 10)
+          path(bridge, null, '#af8368', 7)
+          for (let t = 0; t <= 1; t += 0.25) {
+            const x = dusk ? 14 - 37 * t : 31 + 69 * t,
+              y = dusk ? 52 + 96 * t : 42 + 63 * t
+            for (const q of [-1, 1]) oval(x + q * 5, y + q * (dusk ? 2 : -5), 2.4, '#ffedc0')
+          }
+          seed = 8033
+          for (let n = 0; n < 42; n++) tree(random() * 95 - 51, random() * 62 - 30, 4)
+          for (let y = -35; y <= 31; y += 15)
+            for (let x = -53; x <= 52; x += 15) {
+              if (Math.hypot(x * 0.76, y) > 43 || Math.hypot(x, y) < 18 || random() < 0.16) continue
+              ctx.save()
+              ctx.translate(x, y)
+              ctx.rotate(Math.round(y / 35) * -0.45)
+              path('M-5 5L1 12H13L4 -3Z', '#5739536b')
+              path('M-6 -4H5L7 3V6H-6Z', '#fff3d6', '#675268', 1.2)
+              path('M-6 -4H6L7 1H-7Z', dusk ? '#654883' : '#a73f31', '#683d51', 1)
+              path('M-6 -4H5L3 -7H-3Z', dusk ? '#a680b3' : '#ec9561')
+              path('M-4 2V4M0 2V6M4 2V4', null, '#655163', 1.4)
+              ctx.restore()
+            }
+          for (const [x, y, r] of [
+            [-35, -36, 8],
+            [49, -12, 7],
+            [-41, 21, 6],
+            [-9, 6, 12],
+            [8, 14, 8],
+          ]) {
+            ctx.save()
+            ctx.translate(x, y)
+            ctx.scale(r / 10, r / 10)
+            path('M-8 0V-16H8V0L0 4Z', '#fcf4ce', '#625770', 1.8)
+            path('M0 -13L8 -16V0L0 4Z', '#b39b8a')
+            path('M-4 -7V-4M4 -7V-4M0 -1V2', null, '#624451', 1.8)
+            path('M-12 -15L0 -40L12 -15L0 -10Z', dusk ? '#774582' : '#2c5979', '#523f62', 1.6)
+            path('M-11 -15L0 -40L-2 -12Z', dusk ? '#f5a064' : '#78bcd0')
+            oval(0, -40, 2, '#ffde86')
+            ctx.restore()
+          }
+          ctx.restore()
+        }
+
+        const root = document.getElementById('ky-planets')
+        const find = (selector) => root.querySelector(selector)
+        const choices = [...root.querySelectorAll('.route button')]
+        const terrain = find('.terrain')
+        const panel = find('.filter-box')
+        const trigger = find('.planet-key')
+        const dialog = find('.space')
+        const input = find('.lookup input')
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+        const worlds = [
+          { name: '提瓦特', title: 'TEYVAT', places: ['蒙德', '龙脊雪山'], city: '蒙德城' },
+          { name: '绮砂星', title: 'LYSARA', places: ['琥珀湾', '暮砂原'], city: '琥珀湾' },
+        ]
+        const period = 72
+        let current = 0
+        let preview = 0
+        const visited = [0, null]
+        const place = (id) => worlds[id].places[visited[id] ?? 0]
+        const sky = createSky()
+        let phase = 0
+        let onscreen = true
+        let timer
+        let previous = 0
+        function spin() {
+          clearTimeout(timer)
+          if (!onscreen || document.hidden || panel.hidden || !root.isConnected) {
+            previous = 0
+            return
+          }
+          const now = performance.now()
+          if (!reduced.matches && previous) phase = (phase + (now - previous) / (1000 * period)) % 1
+          previous = now
+          if (dialog.hidden) sky.paint(find('.orb-sm canvas'), current, phase)
+          else sky.paint(find('.globe'), preview, phase)
+          if (!reduced.matches) timer = setTimeout(spin, dialog.hidden ? 83 : 33)
+        }
+        new IntersectionObserver(([entry]) => {
+          onscreen = entry.isIntersecting
+          spin()
+        }).observe(root)
+        document.addEventListener('visibilitychange', spin)
+        reduced.addEventListener('change', () => {
+          if (reduced.matches)
+            root.getAnimations({ subtree: true }).forEach((effect) => effect.finish())
+          previous = 0
+          spin()
+        })
+
+        // Static local stand-ins for map tiles, item search and the two-level area list.
+        const categories = [
+          '全部分类',
+          '宝箱品质',
+          '获取方式',
+          '见闻',
+          '特产',
+          '矿物',
+          '怪物',
+          '食材',
+        ]
+        const glyphs = [
+          'M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1',
+          'M3 9V6h18v13H3ZM3 11h18M10 11v3h4v-3M7 6V4h10v2',
+          'M3 8h18v12H3ZM2 8l4-5h12l4 5M9 12h6',
+          'M3 5q5-2 9 1 4-3 9-1v14q-5-2-9 1-4-3-9-1ZM12 6v14',
+          'M12 22v-8M12 16Q3 16 3 7q8 0 9 9Zm0-4Q11 3 21 3q0 8-9 9Z',
+          'M12 2l5 9-4 10H6L2 10l4-4 3 3ZM7 20l2-11M15 20l6-3V9l-4 2',
+          'M3 3l6 4h6l6-4v11l-9 7-9-7ZM7 11l2 1m8-1-2 1',
+          'M6 21q-1-12 7-14l4 4Q15 18 6 21ZM14 7l1-5m1 6 5-4m-4 6 5-1',
+        ]
+        const fishes = [
+          [
+            '金赤假龙',
+            '锖假龙',
+            '炮鲀',
+            '苦炮鲀',
+            '流纹茶蝶鱼',
+            '赤魔王',
+            '鸩棘鱼',
+            '擒霞客',
+            '花鳉',
+          ],
+          ['霞鳍鱼', '琥珀鳉', '绮砂鲀', '赤鳞鱼', '暮光蝶鱼', '银尾鱼', '星鳍鱼', '金丝鱼'],
+        ]
+        const other = [
+          ['普通的宝箱', '精致的宝箱', '珍贵的宝箱', '华丽的宝箱'],
+          ['露天宝箱', '解谜宝箱'],
+          ['传送锚点', '观景点'],
+          ['风车菊', '落落莓'],
+          ['铁块', '水晶块'],
+          ['史莱姆', '丘丘人'],
+          ['蘑菇', '甜甜花'],
+        ]
+        const swatches = [
+          '#e77842',
+          '#77a8ab',
+          '#d8935d',
+          '#91a753',
+          '#4e967b',
+          '#c44b36',
+          '#706386',
+          '#3d6588',
+          '#d48b64',
+        ]
+        const selected = new Set()
+        let category = 0
+        function list(container, entries, render, change) {
+          container.replaceChildren(
+            ...entries.map((name, i) => {
+              const button = document.createElement('button')
+              const [decoration, pressed] = render(name, i)
+              button.setAttribute('aria-pressed', pressed)
+              button.innerHTML = decoration
+              button.append(name)
+              button.onclick = () => change(name, i, button)
+              return button
+            }),
+          )
+        }
+        function count() {
+          find('.summary b').textContent = selected.size
+          find('.summary button').disabled = !selected.size
+        }
+        function items() {
+          const names = category ? other[category - 1] : fishes[current]
+          const results = names.filter((name) => name.includes(input.value.trim()))
+          const container = find('.items')
+          list(
+            container,
+            results,
+            (name, i) => [
+              '<svg style="color:' +
+                swatches[i] +
+                '" aria-hidden="true"><use href="#kp-' +
+                (category ? 'diamond' : 'fish') +
+                '"/></svg>',
+              selected.has(name),
+            ],
+            (name, i, button) => {
+              if (!selected.delete(name)) selected.add(name)
+              button.setAttribute('aria-pressed', selected.has(name))
+              count()
+            },
+          )
+          if (!results.length) container.innerHTML = '<p>没有匹配的物品</p>'
+          count()
+        }
+        function resetCatalog() {
+          input.value = ''
+          selected.clear()
+          category = 0
+          list(
+            find('.categories'),
+            categories,
+            (_, i) => [
+              '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + glyphs[i] + '"/></svg>',
+              !i,
+            ],
+            (_, i, button) => {
+              find('.categories [aria-pressed=true]').setAttribute('aria-pressed', false)
+              button.setAttribute('aria-pressed', true)
+              category = i
+              items()
+            },
+          )
+          items()
+          find('.area b').textContent = place(current)
+          find('.planet-key b').textContent = worlds[current].name
+          trigger.setAttribute('aria-label', worlds[current].name + '，切换星球')
+          find('.toponym').textContent = visited[current] ? place(current) : worlds[current].city
+        }
+        input.oninput = items
+        find('.summary button').onclick = () => {
+          selected.clear()
+          items()
+        }
+        function areas(show) {
+          const box = find('.areas')
+          box.hidden = !show
+          find('.area').setAttribute('aria-expanded', show)
+          for (const sibling of box.parentElement.children) {
+            if (sibling !== box) sibling.inert = show
+          }
+          if (!show) return
+          list(
+            box,
+            [...worlds[current].places, '取消'],
+            (name, i) => [
+              i === 2 ? '' : '<svg><use href="#kp-pin"/></svg>',
+              name === place(current),
+            ],
+            (name, i) => {
+              if (i < 2 && name !== place(current)) {
+                visited[current] = i
+                resetCatalog()
+              }
+              areas(false)
+              find('.area').focus({ preventScroll: true })
+            },
+          )
+          box.querySelector('button').focus({ preventScroll: true })
+        }
+        find('.area').onclick = () => areas(true)
+        function togglePanel() {
+          panel.hidden = !panel.hidden
+          find('.filter-key').setAttribute('aria-expanded', !panel.hidden)
+          if (panel.hidden) find('.filter-key').focus({ preventScroll: true })
+          spin()
+        }
+        for (const selector of ['.filter-key', '.dismiss', '.grip'])
+          find(selector).onclick = togglePanel
+        const markerPositions = [
+          [55, 24],
+          [70, 11],
+          [89, 27],
+          [60, 52],
+          [81, 58],
+          [92, 78],
+          [62, 84],
+          [37, 14],
+          [18, 26],
+        ]
+        for (const [x, y] of markerPositions) {
+          const mark = document.createElement('span')
+          mark.style.left = x + '%'
+          mark.style.top = y + '%'
+          mark.innerHTML = '<svg><use href="#kp-diamond"/></svg>'
+          find('.waypoints').append(mark)
+        }
+        let lastSize = ''
+        function drawMap() {
+          const canvas = find('.land')
+          if (!root.clientWidth || !root.clientHeight) return
+          const scale = Math.min(
+            devicePixelRatio,
+            1800 / root.clientWidth,
+            1200 / root.clientHeight,
+          )
+          const w = Math.round(root.clientWidth * scale),
+            h = Math.round(root.clientHeight * scale)
+          const key = [w, h, current].join('-')
+          if (lastSize === key) return
+          lastSize = key
+          canvas.width = w
+          canvas.height = h
+          drawMapArt(canvas, current)
+        }
+        let resize
+        new ResizeObserver(() => {
+          clearTimeout(resize)
+          resize = setTimeout(drawMap, 100)
+        }).observe(root)
+
+        // Preview owns no map state. Only the destination button commits a new world.
+        const easing = 'cubic-bezier(.2,.78,.2,1)'
+        function animate(node, frames, duration, delay = 0) {
+          return node.animate(frames, { duration, delay, easing, fill: 'backwards' })
+        }
+        function describe() {
+          const here = current === preview
+          dialog.dataset.world = preview
+          find('.insignia span').textContent = worlds[preview].title
+          find('.details h2').textContent = worlds[preview].name
+          find('.location span').textContent = here
+            ? '当前所在'
+            : visited[preview] == null
+              ? '初始地区'
+              : '上次停留'
+          find('.location b').textContent = place(preview)
+          find('.travel span').textContent = here ? '返回地图' : '前往' + place(preview)
+          choices.forEach((button, i) => {
+            button.setAttribute('aria-pressed', i === preview)
+            if (i === current) button.setAttribute('aria-current', 'true')
+            else button.removeAttribute('aria-current')
+          })
+          spin()
+        }
+        function origin() {
+          const a = find('.orb-sm canvas').getBoundingClientRect()
+          const b = find('.observatory').getBoundingClientRect()
+          const dx = a.x - b.x + (a.width - b.width) / 2
+          const dy = a.y - b.y + (a.height - b.height) / 2
+          return 'translate(' + dx + 'px,' + dy + 'px) scale(' + a.width / b.width + ')'
+        }
+        function show() {
+          terrain.inert = true
+          dialog.hidden = false
+          trigger.setAttribute('aria-expanded', true)
+          describe()
+          choices[preview].focus({ preventScroll: true })
+        }
+        trigger.onclick = () => {
+          preview = current
+          show()
+          if (!reduced.matches) {
+            animate(dialog, { opacity: [0, 1] }, 230)
+            animate(find('.astrolabe'), { transform: [origin(), 'none'] }, 620)
+            animate(find('.galaxy'), { transform: ['scale(1.32)', 'none'] }, 780)
+            for (const part of ['.details', '.travel', '.route']) {
+              animate(find(part), { opacity: [0, 1], translate: ['0 20px', '0 0'] }, 340, 230)
+            }
+          }
+        }
+        function choose(next, direction = next - preview) {
+          if (next === preview || dialog.hidden || closing) return
+          const group = find('.astrolabe')
+          if (!reduced.matches) {
+            const old = group.cloneNode(true)
+            old.querySelector('canvas').getContext('2d').drawImage(find('.globe'), 0, 0)
+            old.classList.replace('astrolabe', 'departing')
+            old.style.cssText = 'position:absolute;inset:0'
+            old
+              .querySelectorAll('.bands')
+              .forEach((band) => (band.style.display = preview ? 'block' : 'none'))
+            group.after(old)
+            animate(
+              old,
+              {
+                transform: ['none', 'translateX(' + -direction * 55 + '%) scale(.58)'],
+                opacity: [1, 0],
+              },
+              310,
+            ).onfinish = () => old.remove()
+            animate(
+              group,
+              {
+                transform: ['translateX(' + direction * 65 + '%) scale(.62)', 'none'],
+                opacity: [0, 1],
+              },
+              490,
+            )
+            animate(
+              find('.galaxy'),
+              { translate: [direction * 3 + '% 0', '0 0'], scale: [1.09, 1] },
+              560,
+            )
+            animate(find('.details'), { opacity: [0, 1], translate: ['0 12px', '0 0'] }, 320, 60)
+          }
+          preview = next
+          describe()
+        }
+        let closing = false
+        function hide() {
+          terrain.inert = false
+          dialog.hidden = true
+          trigger.setAttribute('aria-expanded', false)
+          closing = false
+          preview = current
+          spin()
+          trigger.focus({ preventScroll: true })
+        }
+        function close(confirm) {
+          if (closing || dialog.hidden) return
+          closing = true
+          const changed = confirm && current !== preview
+          if (changed) {
+            current = preview
+            visited[current] ??= 0
+            areas(false)
+            resetCatalog()
+            drawMap()
+            sky.paint(find('.orb-sm canvas'), current, phase)
+          }
+          function finish() {
+            hide()
+          }
+          if (reduced.matches) return finish()
+          if (changed) {
+            animate(find('.astrolabe'), { scale: [1, 3.2], opacity: [1, 0] }, 570)
+            animate(find('.land'), { scale: [1.14, 1] }, 620)
+          } else if (current === preview) {
+            animate(find('.astrolabe'), { transform: ['none', origin()] }, 390)
+          }
+          animate(dialog, { opacity: [1, 0] }, changed ? 440 : 310, changed ? 110 : 0).onfinish =
+            finish
+        }
+        choices.forEach((button, i) => {
+          button.onclick = () => choose(i)
+          sky.paint(button.querySelector('canvas'), i, 0)
+        })
+        find('.exit').onclick = () => close(false)
+        find('.travel').onclick = () => close(true)
+
+        let drag
+        dialog.onpointerdown = (event) => {
+          if (!event.isPrimary || event.button || event.target.closest('button') || closing) return
+          dialog.setPointerCapture(event.pointerId)
+          drag = { x: event.clientX, y: event.clientY, id: event.pointerId }
+        }
+        // Stop a horizontal fling from consuming the tap on the next destination.
+        dialog.addEventListener(
+          'touchmove',
+          (event) => {
+            if (!drag || !event.cancelable || event.touches.length !== 1) return
+            const touch = event.touches[0]
+            if (Math.abs(touch.clientX - drag.x) > Math.abs(touch.clientY - drag.y))
+              event.preventDefault()
+          },
+          { passive: false },
+        )
+        dialog.onpointermove = (event) => {
+          if (drag?.id !== event.pointerId || reduced.matches) return
+          const distance = event.clientX - drag.x
+          find('.astrolabe').style.translate = 72 * Math.tanh(distance / 145) + 'px 0'
+        }
+        dialog.onpointerup = (event) => {
+          if (event.pointerId !== drag?.id) return
+          const dx = event.clientX - drag.x
+          if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(event.clientY - drag.y) * 1.3) {
+            choose(1 - preview, -Math.sign(dx))
+          }
+        }
+        dialog.onlostpointercapture = () => {
+          find('.astrolabe').style.translate = ''
+          drag = undefined
+        }
+        root.addEventListener('keydown', (event) => {
+          if (event.isComposing || event.defaultPrevented) return
+          if (event.key === 'Escape' && !event.repeat) {
+            if (!dialog.hidden) close(false)
+            else if (!find('.areas').hidden) {
+              areas(false)
+              find('.area').focus({ preventScroll: true })
+            } else if (!panel.hidden && !input.value) togglePanel()
+            else return
+            event.preventDefault()
+          } else if (!dialog.hidden && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+            event.preventDefault()
+            if (!event.repeat) choose(1 - preview, event.key === 'ArrowRight' ? 1 : -1)
+            choices[preview].focus({ preventScroll: true })
+          } else if (!dialog.hidden && event.key === 'Tab') {
+            const buttons = [...dialog.querySelectorAll('button')]
+            const first = buttons[0],
+              last = buttons.at(-1)
+            if (document.activeElement === (event.shiftKey ? first : last)) {
+              event.preventDefault()
+              ;(event.shiftKey ? last : first).focus({ preventScroll: true })
+            }
+          }
+        })
+
+        resetCatalog()
+        drawMap()
+        sky.nebula(find('.galaxy'))
+        spin()
+      })()
+    </script>
+  </body>
+</html>
