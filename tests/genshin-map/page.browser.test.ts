@@ -90,6 +90,119 @@ test('the Vue map page syncs actual filter selections, worker data, atlas and ar
   assert.deepEqual(errors, [])
 })
 
+test('item search spans all categories and selections within the current area', async (t) => {
+  const { page, errors } = await openMapPage(t)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.getByRole('button', { name: '过滤', exact: true }).click()
+  const filter = page.getByRole('region', { name: '过滤', exact: true })
+  const flowers = filter.getByRole('button', { name: /Flowers/ })
+  const search = filter.getByRole('textbox', { name: '搜索物品' })
+  const items = filter.getByRole('listbox', { name: '物品' })
+  const names = () => items.getByRole('option').allTextContents()
+  const mint = items.getByRole('option', { name: 'Mint' })
+  const lotus = items.getByRole('option', { name: 'Lotus' })
+
+  await flowers.click()
+  await lotus.waitFor()
+  assert.deepEqual(await names(), ['Lotus'])
+  const categoryWidth = (await bounds(items)).width
+  await search.focus()
+  await mint.waitFor()
+  assert.equal(await flowers.isVisible(), false)
+  assert.ok((await bounds(items)).width > categoryWidth)
+  assert.equal(await search.getAttribute('aria-controls'), await items.getAttribute('id'))
+  assert.deepEqual(await names(), ['Mint', 'Lotus', 'Mushroom', 'Berry', 'Apple'])
+  await search.fill('o')
+  assert.deepEqual(await names(), ['Lotus', 'Mushroom'])
+  await search.fill('e')
+  assert.deepEqual(await names(), ['Berry', 'Apple'])
+  await search.fill('  mINt  ')
+  await mint.click()
+  await waitForState(page, { markerCount: 1 })
+  assert.deepEqual(await names(), ['Mint'])
+  await page.keyboard.press('Escape')
+  assert.equal(await flowers.getAttribute('aria-pressed'), 'true')
+  await lotus.waitFor()
+  assert.deepEqual(await names(), ['Lotus'])
+
+  await filter.getByRole('button', { name: /已选物品/ }).click()
+  await mint.waitFor()
+  assert.equal(await mint.getAttribute('aria-selected'), 'true')
+  await search.focus()
+  await filter.getByRole('button', { name: '清除搜索' }).click()
+  await lotus.click()
+  await waitForState(page, { markerCount: 2 })
+  await page.keyboard.press('Escape')
+  await lotus.waitFor()
+  assert.deepEqual(await names(), ['Mint', 'Lotus'])
+
+  await page.route('**/main/api/item/get/list', (route) => {
+    const { areaIdList, current } = route.request().postDataJSON()
+    if (areaIdList?.[0] !== 22) return route.continue()
+    const record =
+      current === 1
+        ? Array.from({ length: 50 }, (_, i) => ({
+            id: 100 + i,
+            name: `Plant ${i}`,
+            typeIdList: [1],
+          }))
+        : [{ id: 150, name: 'Silk Flower', typeIdList: [2] }]
+    return route.fulfill({
+      json: { data: { record, size: 50, total: 51 } },
+    })
+  })
+  await search.fill('Mint')
+  await filter.getByRole('button', { name: /City/ }).click()
+  await filter.getByRole('option', { name: 'Liyue' }).click()
+  await filter.getByRole('option', { name: 'Port' }).click()
+  await waitForState(page, { areaId: liyue, markerCount: 0 })
+  await items.getByRole('option', { name: 'Plant 0' }).waitFor()
+  assert.equal(await search.inputValue(), '')
+  await items.evaluate((el) => {
+    el.scrollTop = 460
+  })
+  await search.focus()
+  await items.evaluate((el) => {
+    el.scrollTop = 920
+  })
+  await items.getByRole('option', { name: 'Plant 22' }).click()
+  assert.equal(await items.evaluate((el) => el.scrollTop), 920)
+  await filter.getByRole('button', { name: '完成' }).click()
+  await flowers.waitFor()
+  assert.equal(await items.evaluate((el) => el.scrollTop), 460)
+
+  await search.fill('silk')
+  const silk = items.getByRole('option', { name: 'Silk Flower' })
+  await silk.waitFor()
+  assert.deepEqual(await names(), ['Silk Flower'])
+  await search.press('Enter')
+  assert.equal(await silk.getAttribute('aria-selected'), 'true')
+  await search.fill('Mint')
+  await filter.getByText('没有匹配的物品').waitFor()
+  assert.deepEqual(errors, [])
+})
+
+test('the focused item search ring is visible on both sides', async (t) => {
+  const { page } = await openMapPage(t)
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' })
+  await page.getByRole('button', { name: '过滤', exact: true }).click()
+  const filter = page.getByRole('region', { name: '过滤', exact: true })
+  const search = filter.getByRole('textbox', { name: '搜索物品' })
+  await search.focus()
+  const { x, y, width, height } = await bounds(filter.locator('.menu-search'))
+  // Sample the painted ring 2px outside each edge and the paper 5px away.
+  const strip = await sharp(
+    await page.screenshot({
+      clip: { x: x - 5, y: y + height / 2, width: width + 10, height: 1 },
+    }),
+  )
+    .greyscale()
+    .raw()
+    .toBuffer()
+  assert.ok(strip[3] < strip[0] - 8)
+  assert.ok(strip.at(-4)! < strip.at(-1)! - 8)
+})
+
 async function bounds(locator: Locator) {
   const box = await locator.boundingBox()
   assert.ok(box)
@@ -154,6 +267,9 @@ test('map panels animate both ways and stay interactive after an interrupted swi
   assert.equal(await nav.locator('[aria-expanded=true]').count(), 1)
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
   await localePanel.waitFor({ state: 'hidden' })
+  await page.keyboard.press('Escape')
+  await panel.getByRole('button', { name: '全部分类' }).waitFor()
+  await search.and(page.locator(':focus')).waitFor()
   await page.keyboard.press('Escape')
   await panel.waitFor({ state: 'hidden' })
   await toggle.and(page.locator(':focus')).waitFor()

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { useRequest } from 'alova/client'
 import { storeToRefs } from 'pinia'
+import { ListboxRoot } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 import Api from '@/api'
-import type { ItemVo } from '@/api/services/main/globals'
 import { useAreaItemsStore } from '@/stores/item/area-items'
-import { RegularSearch, RegularChromeClose } from '@/ui/g-icons'
+import ItemSearch from './item-search.vue'
 import ItemSelectItemList from './item-select-item-list.vue'
 import ItemSelectTypeList from './item-select-type-list.vue'
 
@@ -14,13 +14,12 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const search = useTemplateRef('search')
+const searchOpen = ref(false)
 const selectedTypeIndex = ref<number>(-2)
 const selectedItemIds = defineModel<number[]>('selectedItemIds', {
   required: false,
   default: () => [],
 })
-const searchText = ref('')
 const areaItems = useAreaItemsStore()
 const { list: rawItemList, loading: itemLoading } = storeToRefs(areaItems)
 
@@ -29,7 +28,7 @@ watch(
   () => props.areaIdList,
   () => {
     selectedItemIds.value = []
-    searchText.value = ''
+    searchOpen.value = false
     selectedTypeIndex.value = -2
   },
 )
@@ -62,54 +61,16 @@ watch(
   { immediate: true },
 )
 
-// 切换左侧类型时前端筛选物品
+// 搜索浮层独立检索地区目录，保留底层的分类和滚动位置。
 const itemList = computed(() => {
   const typeId = selectedTypeIndex.value
   const allItems = rawItemList.value
-  const query = searchText.value.trim().toLowerCase()
-
-  let filtered: ItemVo[]
-
-  // -1: 已选物品
+  if (typeId === -2) return allItems
   if (typeId === -1) {
     const selectedSet = new Set(selectedItemIds.value)
-    const result: ItemVo[] = []
-    for (let i = 0; i < allItems.length; i++) {
-      const item = allItems[i]
-      if (item.id !== undefined && selectedSet.has(item.id)) {
-        result.push(item)
-      }
-    }
-    filtered = result
+    return allItems.filter(({ id }) => id !== undefined && selectedSet.has(id))
   }
-  // -2: 全部分类
-  else if (typeId === -2) {
-    filtered = allItems
-  }
-  // 按类型筛选
-  else {
-    const result: ItemVo[] = []
-    for (let i = 0; i < allItems.length; i++) {
-      const item = allItems[i]
-      const typeIds = item.typeIdList
-      if (typeIds) {
-        for (let j = 0; j < typeIds.length; j++) {
-          if (typeIds[j] === typeId) {
-            result.push(item)
-            break
-          }
-        }
-      }
-    }
-    filtered = result
-  }
-
-  // 按名称关键词筛选
-  if (query) {
-    return filtered.filter((item) => item.name?.toLowerCase().includes(query))
-  }
-
-  return filtered
+  return allItems.filter(({ typeIdList }) => typeIdList?.includes(typeId))
 })
 
 // 切换物品选中状态
@@ -144,38 +105,21 @@ function getTypeSelectedCount(typeId: number | undefined) {
   if (typeId === undefined) return 0
   return typeSelectedCountMap.value.get(typeId) || 0
 }
-
-function clearSearch() {
-  searchText.value = ''
-  search.value?.focus()
-}
 </script>
 
 <template>
   <div class="item-select">
-    <div class="menu-search">
-      <RegularSearch class="size-4 shrink-0" aria-hidden="true" />
-      <input
-        ref="search"
-        v-model="searchText"
-        type="text"
-        inputmode="search"
-        autocomplete="off"
-        :placeholder="t('sider.filter.search')"
-        :aria-label="t('sider.filter.search')"
-      />
-      <button
-        v-if="searchText"
-        type="button"
-        class="clear-search"
-        :aria-label="t('sider.filter.clearSearch')"
-        @click="clearSearch"
-      >
-        <RegularChromeClose class="size-4" aria-hidden="true" />
-      </button>
-    </div>
+    <ItemSearch
+      :key="areaIdList?.join(',')"
+      v-model:open="searchOpen"
+      :item-list="rawItemList"
+      :selected-ids="selectedItemIds"
+      :loading="itemLoading"
+      :has-area="!!areaIdList?.length"
+      @toggle="toggleItemSelect"
+    />
 
-    <div class="item-browser">
+    <div v-show="!searchOpen" class="item-browser">
       <ItemSelectTypeList
         :item-type-list="itemTypeList"
         :selected-type-index="selectedTypeIndex"
@@ -184,15 +128,21 @@ function clearSearch() {
         @select="(id: number) => (selectedTypeIndex = id)"
       />
 
-      <ItemSelectItemList
+      <ListboxRoot
         :key="selectedTypeIndex"
-        :item-list="itemList"
-        :selected-only="selectedTypeIndex === -1"
-        :selected-ids="selectedItemIds"
-        :loading="itemLoading"
-        :has-area="!!areaIdList?.length"
-        @toggle="toggleItemSelect"
-      />
+        :model-value="selectedItemIds"
+        multiple
+        class="min-w-0 flex-1 overflow-hidden"
+      >
+        <ItemSelectItemList
+          :item-list="itemList"
+          :selected-only="selectedTypeIndex === -1"
+          :selected-ids="selectedItemIds"
+          :loading="itemLoading"
+          :has-area="!!areaIdList?.length"
+          @toggle="toggleItemSelect"
+        />
+      </ListboxRoot>
     </div>
     <footer class="selection">
       <button
@@ -240,16 +190,17 @@ function clearSearch() {
 
 <style scoped>
 .item-select {
-  display: flex;
+  --item-gap: 9px;
+  display: grid;
+  grid-template: 44px minmax(0, 1fr) auto / minmax(0, 1fr);
   min-height: 0;
   flex: 1;
-  flex-direction: column;
-  gap: 9px;
+  gap: var(--item-gap);
 }
 
 .item-browser {
+  grid-area: 2 / 1;
   display: flex;
-  flex: 1;
   min-height: 0;
   border: 1px solid var(--menu-line);
   border-radius: 14px;
@@ -259,16 +210,15 @@ function clearSearch() {
 }
 
 .selection {
+  grid-area: 3 / 1;
   display: flex;
-  flex: none;
   align-items: center;
   justify-content: space-between;
   margin-block: -3px -6px;
   color: var(--menu-muted);
 }
 
-.selection button,
-.clear-search {
+.selection button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -333,12 +283,7 @@ button:focus-visible {
 
 @container map-filter (height < 18rem) {
   .item-select {
-    gap: 4px;
-  }
-  .menu-search {
-    margin-inline-start: 40%;
-    gap: 5px;
-    padding-inline-start: 8px;
+    --item-gap: 4px;
   }
 }
 </style>

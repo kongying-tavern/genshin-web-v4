@@ -131,13 +131,18 @@ export async function openMapPage(
           ],
         })
       case '/main/api/item_type/get/list_all':
-        return json({ data: [{ id: 1, name: 'Items', isFinal: true }] })
+        return json({
+          data: [
+            { id: 1, name: 'Items', isFinal: true },
+            { id: 2, name: 'Flowers', isFinal: true },
+          ],
+        })
       case '/main/api/item/get/list':
         return json({
           data: {
             record: [
               { id: 7, name: 'Mint', iconId: 3, typeIdList: [1] },
-              { id: 8, name: 'Lotus', iconId: 3, typeIdList: [1] },
+              { id: 8, name: 'Lotus', iconId: 3, typeIdList: [1, 2] },
               { id: 9, name: 'Mushroom', iconId: 3, typeIdList: [1] },
               { id: 10, name: 'Berry', iconId: 3, typeIdList: [1] },
               { id: 11, name: 'Apple', iconId: 3, typeIdList: [1] },

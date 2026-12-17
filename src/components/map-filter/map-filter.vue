@@ -53,7 +53,7 @@ watch(
   container: map-filter / size;
   min-block-size: 9rem;
   /* 限制地区面板滑动时的横向溢出，给按钮和搜索框的焦点轮廓留出空间。 */
-  overflow-x: clip;
+  overflow: clip;
   overflow-clip-margin: 4px;
 }
 </style>
