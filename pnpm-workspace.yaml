@@ -1,8 +1,13 @@
 ignoreScripts: true
 
+storeDir: D:\.pnpm-store
+
+catalog:
+  zod: 4.6.6
+
 overrides:
   '@alova/wormhole>glob': 14.0.2
-  '@alova/wormhole>zod': $zod
+  '@alova/wormhole>zod': 'catalog:'
   '@alova/wormhole>zod-validation-error': 3.5.3
   '@loaders.gl/compression>fflate': 0.7.5
   '@loaders.gl/textures>texture-compressor': '-'
