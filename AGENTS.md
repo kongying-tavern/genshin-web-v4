@@ -77,6 +77,8 @@ try {
 
 修改设置前可查阅 [用户设置设计](./tdds/11-user-settings.md)。[点位数据架构计划](./docs/plan/marker-data-architecture.md) 记录分片缓存和空间查询的设计，当前数据流以点位 Store 和解码 Worker 为准。
 
+星球层级仍处于方案阶段，后续工作见[星球切换交接](./docs/handoff/planet-switcher.md)。
+
 ## 4. 代码和生成文件
 
 - `@/` 指向 `src/`。Vite 自动导入 Vue API，Pinia 等其他依赖按现有模块显式导入。TypeScript 开启 `strict`，类型导入优先用 `import type`。
